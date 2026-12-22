@@ -1,0 +1,32 @@
+# 本地构建和发布包
+/测试/
+/发布/*
+!/发布/使用说明.md
+*.exe
+*.dll
+*.pdb
+*.zip
+bin/
+obj/
+
+# 本机数据、迁移记录、备份与导出
+*.db
+*.db-*
+*.sqlite*
+*.bak
+*.csv
+data-folder.txt
+*.log
+*.tmp
+
+# 本地环境与编辑器
+.env
+.env.*
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+.DS_Store

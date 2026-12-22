@@ -1,0 +1,131 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Shapes;
+using System.Windows.Media.Effects;
+using System.Collections.Generic;
+using System.Globalization;
+namespace Shiguang {
+partial class App:Application {
+    Book data;
+    string Ink {get{return data.Dark?"#EBF3FF":"#142941";}}
+    string Sub {get{return data.Dark?"#ADBED4":"#546980";}}
+    string Line {get{return data.Dark?"#37475D":"#DFE8F1";}}
+    string Paper {get{return data.Dark?"#172434":"#FFFFFF";}}
+    string Blue {get{return data.Dark?"#77BCFF":"#2167A6";}}
+    string Pale {get{return data.Dark?"#263E59":"#E3F1FF";}}
+    const string Accent="#256BAA";
+    static Dictionary<string,SolidColorBrush> colors=new Dictionary<string,SolidColorBrush>();
+    static SolidColorBrush B(string hex){
+        if(!colors.ContainsKey(hex)){
+            var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));brush.Freeze();colors[hex]=brush;
+        }
+        return colors[hex];
+    }
+    static string Tint(string color,string alpha="20"){return "#"+alpha+color.Substring(1);}
+    static Thickness M(double x,double y=0){return new Thickness(x,y,x,y);}
+    static Thickness Top(double y){return new Thickness(0,y,0,0);}
+    static T Add<T>(Panel p,T child,int col=0,int row=0) where T:UIElement{
+        Grid.SetColumn(child,col);Grid.SetRow(child,row);p.Children.Add(child);return child;
+    }
+    static Grid G(params double[] columns){
+        var g=new Grid();
+        foreach(var n in columns)g.ColumnDefinitions.Add(new ColumnDefinition{Width=n==0?GridLength.Auto:n<0?new GridLength(-n,GridUnitType.Star):new GridLength(n)});
+        return g;
+    }
+    static Grid Rows(params double[] rows){
+        var g=new Grid();
+        foreach(var n in rows)g.RowDefinitions.Add(new RowDefinition{Height=n==0?GridLength.Auto:n<0?new GridLength(-n,GridUnitType.Star):new GridLength(n)});
+        return g;
+    }
+    static StackPanel Stack(params UIElement[] list){var p=new StackPanel();foreach(var u in list)if(u!=null)p.Children.Add(u);return p;}
+    static StackPanel H(params UIElement[] list){var p=Stack(list);p.Orientation=Orientation.Horizontal;p.VerticalAlignment=VerticalAlignment.Center;return p;}
+    static Grid Pair(UIElement a,UIElement b){var g=G(-1,0);Add(g,a);Add(g,b,1);return g;}
+    static Border Box(UIElement child,string color="Transparent",double radius=0,double pad=0,string line=null){
+        return new Border{Child=child,Background=B(color),CornerRadius=new CornerRadius(radius),Padding=new Thickness(pad),
+            BorderBrush=line==null?null:B(line),BorderThickness=new Thickness(line==null?0:1)};
+    }
+    static Border Space(double size){return new Border{Width=size,Height=size};}
+    TextBlock T(string text,double size=14,string color=null,bool bold=false){
+        return new TextBlock{Text=text,Foreground=B(color??Ink),FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
+            TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};
+    }
+    TextBlock Icon(string glyph,double size=16,string color=null){
+        var t=T(glyph,size,color);t.FontFamily=new FontFamily("Segoe MDL2 Assets");return t;
+    }
+    static Button Btn(UIElement content,Action click,string tip=null,string bg="Transparent",double px=8,double py=6){
+        var b=new Button{Content=content,ToolTip=tip,Background=B(bg),Padding=M(px,py),HorizontalContentAlignment=HorizontalAlignment.Center,Focusable=true};
+        if(click!=null)b.Click+=delegate{click();};return b;
+    }
+    Button I(string code,Action click,string tip,string color=null){return Btn(Icon(code,15,color??Sub),click,tip);}
+    Button Primary(string text,Action click){return Btn(T(text,14,"#FFFFFF",true),click,null,Accent,16,9);}
+    Button Small(string text,Action click,bool on=false){return Btn(T(text,13,on?Blue:Sub,on),click,null,on?Pale:"Transparent",10,5);}
+    static Ellipse Dot(string color,double size=9){return new Ellipse{Fill=B(color),Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};}
+    Border Rule(){return new Border{Height=1,Background=B(Line),Margin=M(0,8)};}
+    ScrollViewer Scroll(UIElement child){return new ScrollViewer{Content=child,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,PanningMode=PanningMode.VerticalOnly};}
+    Grid Bar(double value,string color,double height=7){
+        var g=G();g.Height=height;g.VerticalAlignment=VerticalAlignment.Center;
+        var v=Math.Max(0,Math.Min(1,value));
+        Add(g,Box(null,Line,height));
+        var grid=G(-Math.Max(v,.0001),-Math.Max(.0001,1-v));
+        if(v>0)Add(grid,Box(null,color,height));Add(g,grid);return g;
+    }
+    static string Clock(long seconds){
+        return (seconds>=3600?(seconds/3600).ToString("00")+":":"")+(seconds/60%60).ToString("00")+":"+(seconds%60).ToString("00");
+    }
+    static string HM(int minute){return (minute/60).ToString("00")+":"+(minute%60).ToString("00");}
+    static string SpanText(long s){
+        if(s<60)return s+"秒";
+        return (s>=3600?(s/3600)+"小时":"")+(s/60%60>0?(s/60%60)+"分":"");
+    }
+    static string Hours(long s){return (s/3600.0).ToString("0.##")+"h";}
+    static string Pct(int n,int total){return total==0?"—":Math.Round(100.0*n/total)+"%";}
+    Border Logo(){
+        var g=G();g.Width=g.Height=34;
+        Add(g,new Path{Data=Geometry.Parse("M 10,13 L 15,18 24,8"),Stroke=Brushes.White,StrokeThickness=3});
+        Add(g,new Path{Data=Geometry.Parse("M0,24 Q7,19 16,24 Q25,28 34,22 L34,25 Q24,32 15,27 Q7,23 0,27Z"),Fill=B("#B6E5FF")});
+        return Box(g,Accent,9);
+    }
+    // Small vector landscape, kept inside the navigation rail.
+    FrameworkElement Coast(){
+        var c=new Canvas{Width=200,Height=165,ClipToBounds=true};
+        string[] paths={"M0 42 L22 34 30 37 57 25 82 38 98 36 144 60 184 63 200 60 V102 H0Z",
+        "M0 47 L18 60 42 52 75 73 112 62 135 71 157 64 200 74 V106 H0Z",
+        "M0 61 L24 68 42 82 56 79 91 90 127 87 162 75 200 81 V107 H0Z"};
+        for(int i=0;i<3;i++)Add(c,new Path{Data=Geometry.Parse(paths[i]),Fill=new LinearGradientBrush(B(new[]{"#3859A6DD","#5459A6DD","#8759A6DD"}[i]).Color,Colors.Transparent,90)});
+        Add(c,new Path{Data=Geometry.Parse("M 0,103 H200 V165 H0 Z"),Fill=new LinearGradientBrush(B("#315BADDE").Color,Colors.Transparent,90)});
+        Add(c,new Path{Data=Geometry.Parse("M132,119 L146,87 146,119Z M148,97 L154,119 148,119Z"),Fill=Brushes.White,Stroke=B("#9CC9EB"),StrokeThickness=.6});
+        Add(c,new Path{Data=Geometry.Parse("M129,121 H157 L153,125 H134Z M112,129 H170 L143,130Z"),Fill=B("#427AA2")});
+        return new Viewbox{Child=c,Stretch=Stretch.Uniform};
+    }
+    static void StyleWindow(Window w){
+        w.FontFamily=new FontFamily("Microsoft YaHei UI");w.FontSize=14;
+        w.Language=System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN");
+        w.UseLayoutRounding=true;TextOptions.SetTextFormattingMode(w,TextFormattingMode.Display);
+    }
+    bool? darkResources;
+    string Danger {get{return data.Dark?"#FF979A":"#BE3845";}}
+    string Soft {get{return data.Dark?"#1D3046":"#F5F9FE";}}
+    void ApplyTheme(){
+        if(darkResources==data.Dark)return;
+        Resources["FormInk"]=B(Ink);Resources["FormMuted"]=B(data.Dark?"#A1B3CB":"#657C94");
+        Resources["FormLine"]=B(data.Dark?Line:"#D6E2EF");Resources["FormBlue"]=B(data.Dark?Blue:"#3981C4");
+        Resources["FormFill"]=B(data.Dark?"#1D3046":"#F7FAFE");Resources["FormPaper"]=B(Paper);
+        Resources["ThemeLine"]=B(Line);Resources["ThemePale"]=B(Pale);Resources["ThemeBlue"]=B(Blue);
+        Resources["ThemeScroll"]=B(data.Dark?"#536D87":"#B9CADA");
+        Resources["ThemeHover"]=B(data.Dark?"#304861":"#EBF4FD");
+        if(!darkResources.HasValue){
+            Resources[typeof(TextBox)]=FindResource("TaskInput");
+            Resources[typeof(ComboBox)]=FindResource("TaskCombo");
+            Resources[typeof(DatePicker)]=FindResource("TaskDate");
+        }
+        darkResources=data.Dark;
+        if(main!=null)Native.TitleTheme(main,data.Dark);
+    }
+    static readonly string[] Week={"一","二","三","四","五","六","日"};
+    static readonly string[] States={"未开始","进行中","已完成","已取消"};
+}
+}

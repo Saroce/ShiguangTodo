@@ -1,0 +1,343 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <ControlTemplate x:Key="OpacitySlider" TargetType="Slider">
+  <Grid Height="24" Background="Transparent">
+   <Border Background="{TemplateBinding Background}" Height="4" CornerRadius="2"/>
+   <Track x:Name="PART_Track" VerticalAlignment="Center" Height="20" Focusable="False">
+    <Track.DecreaseRepeatButton>
+     <RepeatButton Background="{TemplateBinding Foreground}" Focusable="False" Command="Slider.DecreaseLarge">
+      <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border CornerRadius="2" Height="4" Background="{TemplateBinding Background}"/></ControlTemplate></RepeatButton.Template>
+     </RepeatButton>
+    </Track.DecreaseRepeatButton>
+    <Track.Thumb>
+     <Thumb Width="18" Height="18" Cursor="Hand" Background="{TemplateBinding Foreground}">
+      <Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Fill="{TemplateBinding Background}" Stroke="White" StrokeThickness="2"/></ControlTemplate></Thumb.Template>
+     </Thumb>
+    </Track.Thumb>
+    <Track.IncreaseRepeatButton>
+     <RepeatButton Focusable="False" Command="Slider.IncreaseLarge">
+      <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+     </RepeatButton>
+    </Track.IncreaseRepeatButton>
+   </Track>
+  </Grid>
+ </ControlTemplate>
+ <Style TargetType="Button">
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="Padding" Value="8,5"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <Border Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+      <Grid>
+       <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+       <Border x:Name="hover" Margin="-3" CornerRadius="7" IsHitTestVisible="False" />
+      </Grid>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hover" Property="Background" Value="#18488EDD"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="hover" Property="Background" Value="#33488EDD"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".42"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style TargetType="ToolTip">
+  <Setter Property="FontSize" Value="13"/>
+  <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+  <Setter Property="HasDropShadow" Value="False"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="ToolTip">
+     <Border Padding="11,7" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource FormLine}" Background="{DynamicResource FormPaper}">
+      <TextBlock Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource FormInk}" TextWrapping="Wrap" MaxWidth="340" MaxHeight="300" TextTrimming="CharacterEllipsis" LineHeight="21"/>
+     </Border>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="FlyoutMenu" TargetType="ContextMenu">
+  <Setter Property="OverridesDefaultStyle" Value="True"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="ContextMenu">
+     <Grid Margin="9">
+      <Border Background="{DynamicResource FormPaper}" CornerRadius="13">
+       <Border.Effect><DropShadowEffect ShadowDepth="2" Color="#142F4C" Opacity=".24" BlurRadius="13"/></Border.Effect>
+      </Border>
+      <Border Background="{DynamicResource FormPaper}" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource ThemeLine}" Padding="6" MinWidth="202">
+       <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+       </ScrollViewer>
+      </Border>
+     </Grid>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="MenuDivider" TargetType="Separator">
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator">
+   <Border Height="1" Background="{DynamicResource ThemeLine}" Margin="9,5"/>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style x:Key="FlyoutItem" TargetType="MenuItem">
+  <Setter Property="OverridesDefaultStyle" Value="True"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="HorizontalAlignment" Value="Stretch"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="MenuItem">
+     <Border x:Name="row" Background="{TemplateBinding Background}" CornerRadius="8" Padding="11,0" Height="36" Margin="0,1">
+      <ContentPresenter ContentSource="Header" VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource ThemeHover}"/></Trigger>
+      <MultiTrigger>
+       <MultiTrigger.Conditions><Condition Property="Tag" Value="warning"/><Condition Property="IsHighlighted" Value="True"/></MultiTrigger.Conditions>
+       <Setter TargetName="row" Property="Background" Value="#21EA5661"/>
+      </MultiTrigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="row" Property="Opacity" Value=".4"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="TaskCheck" TargetType="CheckBox">
+  <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value>
+   <ControlTemplate TargetType="CheckBox">
+    <StackPanel Orientation="Horizontal" Background="Transparent" Margin="1,2">
+     <Border x:Name="outline" CornerRadius="5" Height="17" Width="17" Background="{DynamicResource FormFill}" BorderThickness="1" BorderBrush="{DynamicResource FormMuted}">
+      <Path x:Name="tick" Visibility="Hidden" Stroke="White" StrokeThickness="1.7" Data="M3,8 L6.5,11.5 12,4.5"/>
+     </Border>
+     <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center"/>
+    </StackPanel>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter TargetName="outline" Property="Background" Value="#2669A8"/>
+      <Setter TargetName="outline" Property="BorderBrush" Value="#2669A8"/>
+      <Setter TargetName="tick" Property="Visibility" Value="Visible"/>
+     </Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="outline" Property="BorderBrush" Value="{DynamicResource FormBlue}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
+  </Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ScrollBar">
+  <Style.Triggers>
+   <Trigger Property="Orientation" Value="Vertical">
+    <Setter Property="Width" Value="11"/>
+    <Setter Property="Template"><Setter.Value>
+     <ControlTemplate TargetType="ScrollBar">
+      <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True" Focusable="False">
+       <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False">
+        <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+       </RepeatButton></Track.DecreaseRepeatButton>
+       <Track.Thumb><Thumb MinHeight="21">
+        <Thumb.Template><ControlTemplate TargetType="Thumb"><Grid Background="Transparent">
+         <Border x:Name="bar" CornerRadius="4" Background="{DynamicResource ThemeScroll}" Margin="3,2,2,2"/>
+        </Grid><ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bar" Property="Background" Value="{DynamicResource FormBlue}"/></Trigger>
+        </ControlTemplate.Triggers></ControlTemplate></Thumb.Template>
+       </Thumb></Track.Thumb>
+       <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False">
+        <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+       </RepeatButton></Track.IncreaseRepeatButton>
+      </Track>
+     </ControlTemplate>
+    </Setter.Value></Setter>
+   </Trigger>
+  </Style.Triggers>
+ </Style>
+ <Style x:Key="TaskInput" TargetType="TextBox">
+  <Setter Property="Padding" Value="12,6"/>
+  <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
+  <Setter Property="CaretBrush" Value="{DynamicResource FormBlue}"/>
+  <Setter Property="Background" Value="{DynamicResource FormFill}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource FormLine}"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="TextBox">
+     <Border x:Name="field" CornerRadius="9" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
+      <Grid>
+       <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="{DynamicResource FormMuted}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" Visibility="Collapsed" IsHitTestVisible="False"/>
+       <ScrollViewer x:Name="PART_ContentHost" Margin="0" Focusable="False"/>
+      </Grid>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="Text" Value=""><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="#87B5DE"/></Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="field" Property="Background" Value="{DynamicResource FormPaper}"/><Setter TargetName="field" Property="BorderBrush" Value="{DynamicResource FormBlue}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="field" Property="Opacity" Value=".55"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="TaskCombo" TargetType="ComboBox">
+  <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
+  <Setter Property="ItemContainerStyle">
+   <Setter.Value>
+    <Style TargetType="ComboBoxItem">
+     <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
+     <Setter Property="Cursor" Value="Hand"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="ComboBoxItem">
+        <Border Background="Transparent" CornerRadius="6" Padding="10,7" x:Name="option"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsSelected" Value="True"><Setter TargetName="option" Property="Background" Value="#244487C8"/></Trigger>
+         <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="option" Property="Background" Value="#364487C8"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </Setter.Value>
+  </Setter>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="ComboBox">
+     <Grid>
+      <Border x:Name="field" CornerRadius="9" Background="{DynamicResource FormFill}" BorderBrush="{DynamicResource FormLine}" BorderThickness="1">
+       <Grid Margin="12,0">
+        <ContentPresenter Margin="0,0,17,0" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+        <Path Stroke="{DynamicResource FormMuted}" StrokeThickness="1.5" Data="M0,0 L4,4 8,0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+       </Grid>
+      </Border>
+      <ToggleButton Focusable="False" Cursor="Hand" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}" ClickMode="Press">
+       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
+      </ToggleButton>
+      <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+        <Border Background="{DynamicResource FormPaper}" BorderBrush="{DynamicResource FormLine}" BorderThickness="1" CornerRadius="10" Padding="5" Margin="0,3" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}">
+        <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+       </Border>
+      </Popup>
+     </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="#87B5DE"/></Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="{DynamicResource FormBlue}"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="PickerCell" TargetType="CalendarDayButton">
+  <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
+  <Setter Property="FontSize" Value="13"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value>
+   <ControlTemplate TargetType="CalendarDayButton">
+    <Border Width="32" Height="32" Margin="2,1" Background="Transparent" CornerRadius="16" BorderThickness="1" x:Name="cell">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsInactive" Value="True"><Setter Property="Opacity" Value=".48"/></Trigger>
+     <Trigger Property="IsToday" Value="True"><Setter TargetName="cell" Property="BorderBrush" Value="{DynamicResource FormBlue}"/><Setter Property="Foreground" Value="{DynamicResource ThemeBlue}"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cell" Property="Background" Value="{DynamicResource ThemeHover}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="cell" Property="BorderBrush" Value="{DynamicResource FormBlue}"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="cell" Property="Background" Value="#256BAA"/><Setter Property="Foreground" Value="White"/><Setter Property="Opacity" Value="1"/></Trigger>
+     <Trigger Property="IsBlackedOut" Value="True"><Setter Property="Opacity" Value=".28"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
+  </Setter.Value></Setter>
+ </Style>
+ <Style x:Key="PickerMonth" TargetType="CalendarButton">
+  <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value>
+   <ControlTemplate TargetType="CalendarButton">
+    <Border Width="60" Height="46" Margin="2" Background="Transparent" CornerRadius="8" x:Name="cell">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsInactive" Value="True"><Setter Property="Opacity" Value=".45"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cell" Property="Background" Value="{DynamicResource ThemeHover}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="cell" Property="Background" Value="{DynamicResource ThemePale}"/></Trigger>
+     <Trigger Property="HasSelectedDays" Value="True"><Setter TargetName="cell" Property="Background" Value="#256BAA"/><Setter Property="Foreground" Value="White"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
+  </Setter.Value></Setter>
+ </Style>
+ <Style x:Key="PickerGrid" TargetType="CalendarItem">
+  <Setter Property="Template"><Setter.Value>
+   <ControlTemplate TargetType="CalendarItem">
+    <ControlTemplate.Resources>
+     <DataTemplate x:Key="{x:Static CalendarItem.DayTitleTemplateResourceKey}">
+      <TextBlock Text="{Binding}" Foreground="{DynamicResource FormMuted}" FontSize="12" HorizontalAlignment="Center" Margin="0,8"/>
+     </DataTemplate>
+    </ControlTemplate.Resources>
+    <Border CornerRadius="12" Padding="10" Background="{DynamicResource FormPaper}" BorderBrush="{DynamicResource FormLine}" BorderThickness="1" Margin="0,4">
+     <Grid x:Name="PART_Root">
+      <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="34"/></Grid.ColumnDefinitions>
+       <Button x:Name="PART_PreviousButton" Foreground="{DynamicResource ThemeBlue}" FontFamily="Segoe MDL2 Assets" Content="&#xE76B;" FontSize="13"/>
+       <Button x:Name="PART_HeaderButton" Grid.Column="1" Foreground="{DynamicResource FormInk}" FontSize="15" FontWeight="SemiBold"/>
+       <Button x:Name="PART_NextButton" Grid.Column="2" Foreground="{DynamicResource ThemeBlue}" FontFamily="Segoe MDL2 Assets" Content="&#xE76C;" FontSize="13"/>
+      </Grid>
+      <Grid x:Name="PART_MonthView" Grid.Row="1">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+      </Grid>
+      <Grid x:Name="PART_YearView" Grid.Row="1" Visibility="Hidden">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+      </Grid>
+     </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+     <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType={x:Type Calendar}}}" Value="Year">
+      <Setter TargetName="PART_MonthView" Property="Visibility" Value="Hidden"/>
+      <Setter TargetName="PART_YearView" Property="Visibility" Value="Visible"/>
+     </DataTrigger>
+     <DataTrigger Binding="{Binding DisplayMode, RelativeSource={RelativeSource AncestorType={x:Type Calendar}}}" Value="Decade">
+      <Setter TargetName="PART_MonthView" Property="Visibility" Value="Hidden"/>
+      <Setter TargetName="PART_YearView" Property="Visibility" Value="Visible"/>
+     </DataTrigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
+  </Setter.Value></Setter>
+ </Style>
+ <Style x:Key="PickerCalendar" TargetType="Calendar">
+  <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+  <Setter Property="FontSize" Value="14"/>
+  <Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="CalendarButtonStyle" Value="{StaticResource PickerMonth}"/>
+  <Setter Property="CalendarDayButtonStyle" Value="{StaticResource PickerCell}"/>
+  <Setter Property="CalendarItemStyle" Value="{StaticResource PickerGrid}"/>
+ </Style>
+ <Style x:Key="TaskDate" TargetType="DatePicker">
+  <Setter Property="FirstDayOfWeek" Value="Monday"/>
+  <Setter Property="CalendarStyle" Value="{StaticResource PickerCalendar}"/>
+  <Setter Property="Height" Value="38"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="DatePicker">
+     <Border x:Name="field" CornerRadius="9" Background="{DynamicResource FormFill}" BorderBrush="{DynamicResource FormLine}" BorderThickness="1">
+      <Grid x:Name="PART_Root" Margin="10,0,4,0">
+       <DatePickerTextBox x:Name="PART_TextBox" Padding="0" Margin="0,0,32,0" VerticalContentAlignment="Center" Foreground="{DynamicResource FormInk}" Background="Transparent" BorderThickness="0">
+        <DatePickerTextBox.Template>
+         <ControlTemplate TargetType="DatePickerTextBox"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/></ControlTemplate>
+        </DatePickerTextBox.Template>
+       </DatePickerTextBox>
+       <Button x:Name="PART_Button" HorizontalAlignment="Right" Width="32" ToolTip="选择日期">
+        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE787;" FontSize="15" Foreground="{DynamicResource FormBlue}"/>
+       </Button>
+       <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" StaysOpen="False"/>
+      </Grid>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="{DynamicResource FormBlue}"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="#87B5DE"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+</ResourceDictionary>

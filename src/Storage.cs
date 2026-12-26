@@ -39,8 +39,7 @@ static class Storage {
         if(Directory.EnumerateFileSystemEntries(target,"shiguang.db*").Any())
             throw new IOException("目标中已有拾光数据库或备份。为避免覆盖，请选择其他目录或新建文件夹。");
         current.Save(book);
-        var files=Directory.GetFiles(source,"shiguang.db.????????.bak")
-            .Where(f=>System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),@"^shiguang\.db\.\d{8}\.bak$"))
+        var files=Database.Backups(source)
             .Concat(new[]{Path.Combine(source,FileName)});
         var created=new List<string>();
         Database next=null;

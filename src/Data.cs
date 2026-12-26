@@ -12,19 +12,48 @@ public class Category {
     public int Goal; // weekly minutes
 }
 public class Entry {
-    public string Id=Guid.NewGuid().ToString("N"), Title="", Cat, Day, Original, Note="", Series, DoneAt;
+    public string Id=Guid.NewGuid().ToString("N"), Title="", Cat, Day, Original, Note="", Series, StartedAt, DoneAt;
     public int Start=-1, Estimate=30, Status, Priority, Remind=-1;
-    public bool Notified;
+    public bool Notified, Customized;
+    public int Order;
+    public string DeletedAt, DeleteGroup;
+    public List<string> History=new List<string>();
+    public Entry Copy(){
+        var other=(Entry)MemberwiseClone();
+        other.Seconds=new Dictionary<string,long>(Seconds);
+        other.History=new List<string>(History);
+        return other;
+    }
+    public void Record(string message){Record(message,DateTime.Now);}
+    public void Record(string message,DateTime at){
+        History.Add(at.ToString("yyyy-MM-dd HH:mm:ss")+"   "+message);
+    }
+    public Entry PlanFor(DateTime d){
+        return new Entry{Title=Title,Cat=Cat,Day=Book.Key(d),Original=Book.Key(d),Start=Start,
+            Estimate=Estimate,Remind=Remind,Note=Note,Priority=Priority};
+    }
     public long Running; // UTC ticks
     public Dictionary<string,long> Seconds = new Dictionary<string,long>();
     public long Logged { get {return Seconds.Values.Sum();} }
-    public long Elapsed(DateTime now) {
-        return Running==0 ? 0 : Math.Max(0,(now.ToUniversalTime().Ticks-Running)/TimeSpan.TicksPerSecond);
+    public bool IsOverdue(DateTime now) {
+        return Status<2&&Running==0&&Book.Date(Day)<now.Date;
     }
-    public void Pause(DateTime now) {
+    public long DeadlineUtc() {
+        // Earlier versions could have logged part of the budget before this run.
+        return Running==0||Estimate<=0 ? long.MaxValue :
+            Running+Math.Max(0,Estimate*60L-Logged)*TimeSpan.TicksPerSecond;
+    }
+    public long Elapsed(DateTime now) {
+        return Running==0 ? 0 : Math.Max(0,(Math.Min(now.ToUniversalTime().Ticks,DeadlineUtc())-Running)/TimeSpan.TicksPerSecond);
+    }
+    internal void FinishTimer(DateTime now) {
         if(Running==0)return;
-        long end=Running+Elapsed(now)*TimeSpan.TicksPerSecond;
-        DateTime cursor=new DateTime(Running,DateTimeKind.Utc);
+        long end=Math.Max(Running,Math.Min(now.ToUniversalTime().Ticks,DeadlineUtc()));
+        StartedAt=new DateTime(Running,DateTimeKind.Utc).ToLocalTime().ToString("s");
+        DoneAt=new DateTime(end,DateTimeKind.Utc).ToLocalTime().ToString("s");
+        // Split whole elapsed seconds at local midnight without losing a second to rounding.
+        end=(Running/TimeSpan.TicksPerSecond+Elapsed(now))*TimeSpan.TicksPerSecond;
+        DateTime cursor=new DateTime(Running/TimeSpan.TicksPerSecond*TimeSpan.TicksPerSecond,DateTimeKind.Utc);
         while(cursor.Ticks<end) {
             var local=cursor.ToLocalTime();
             long next=Math.Min(end,local.Date.AddDays(1).ToUniversalTime().Ticks);
@@ -39,7 +68,7 @@ public class Entry {
         if(Running==0)return this;
         var copy=(Entry)MemberwiseClone();
         copy.Seconds=new Dictionary<string,long>(Seconds);
-        copy.Pause(now);return copy;
+        copy.FinishTimer(now);return copy;
     }
 }
 public class Place {
@@ -49,6 +78,23 @@ public class Place {
 }
 public class Book {
     public List<Entry> Items=new List<Entry>();
+    public List<Entry> Trash=new List<Entry>(), Templates=new List<Entry>();
+    public bool NotifyFinish=true, SoundFinish, CarryPrompt=true;
+    public int BackupDays=30;
+    public string LastCarryPrompt;
+    internal Book SettingsSnapshot(){
+        var b=(Book)MemberwiseClone();
+        b.Items=new List<Entry>();b.Trash=new List<Entry>();b.Templates=new List<Entry>();
+        return b;
+    }
+    // Share one lookup during a refresh. Never cache across edits or timer ticks.
+    ILookup<string,Entry> days;
+    internal void Render(Action render){
+        var previous=days;
+        try{days=Items.ToLookup(x=>x.Day);render();}
+        finally{days=previous;}
+    }
+    internal ILookup<string,Entry> ByDay(){return days??Items.ToLookup(x=>x.Day);}
     public List<Category> Categories=new List<Category>();
     public Dictionary<string,Place> Windows=new Dictionary<string,Place>();
     public double Glass=.89;
@@ -65,22 +111,64 @@ public class Book {
         return b;
     }
     public Category Cat(string id){return Categories.FirstOrDefault(c=>c.Id==id);}
+    // A manually selected "进行中" also occupies the single active slot.
+    // Prefer a live timer if an older database contains both kinds of entry.
+    public Entry ActiveTask(){
+        return Items.FirstOrDefault(t=>t.Running!=0)??Items.FirstOrDefault(t=>t.Status==1);
+    }
+    public bool CanActivate(Entry e){
+        var active=ActiveTask();
+        return active==null||active==e;
+    }
     public IEnumerable<Entry> ForDay(DateTime day,string cat=null){
         var key=Key(day);
-        return Items.Where(e=>e.Day==key && (cat==null || cat==e.Cat))
+        var entries=days!=null?days[key]:Items.Where(e=>e.Day==key);
+        return entries.Where(e=>cat==null || cat==e.Cat)
           .OrderBy(e=>e.Status>=2?3:e.Running!=0?0:e.Status==1?1:2)
+          .ThenBy(e=>e.Order==0?int.MaxValue:e.Order)
           .ThenByDescending(e=>e.Priority).ThenBy(e=>e.Start<0?1441:e.Start);
     }
-    public void ToggleTimer(Entry e,DateTime now){
-        bool start=e.Running==0;
-        foreach(var t in Items.Where(x=>x.Running!=0))t.Pause(now);
-        if(start){e.Status=1;e.DoneAt=null;e.Running=now.ToUniversalTime().Ticks;}
+    public bool StartTimer(Entry e,DateTime now){
+        if(e.Status>=2||e.Running!=0||!CanActivate(e)||(e.Estimate>0&&e.Logged>=e.Estimate*60L))return false;
+        e.Status=1;e.StartedAt=e.DoneAt=null;e.Running=now.ToUniversalTime().Ticks;
+        e.Record("开始计时",now);
+        return true;
+    }
+    public bool CompleteDue(DateTime now){
+        long utc=now.ToUniversalTime().Ticks;
+        bool changed=false;
+        foreach(var e in Items){
+            if(e.Running==0||utc<e.DeadlineUtc())continue;
+            SetStatus(e,2,now);
+            changed=true;
+        }
+        return changed;
     }
     public void SetStatus(Entry e,int state,DateTime now){
-        if(state!=1)e.Pause(now);
-        if(state!=2)e.DoneAt=null;
-        else if(e.Status!=2)e.DoneAt=now.ToString("s");
+        if(state==1&&!CanActivate(e))return;
+        if(e.Running!=0){
+            if(state!=2)return;
+            e.FinishTimer(now);
+            e.Record("计时结束   "+e.StartedAt.Replace("T"," ")+" 至 "+e.DoneAt.Replace("T"," "),DateTime.ParseExact(e.DoneAt,"s",System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else if(e.Status!=state){
+            if(state!=2){
+                if(e.StartedAt!=null&&e.DoneAt!=null&&!e.History.Any(x=>x.Contains(e.StartedAt.Replace("T"," "))))
+                    e.Record("原计时   "+e.StartedAt+" 至 "+e.DoneAt,now);
+                e.StartedAt=e.DoneAt=null;
+            }else e.DoneAt=now.ToString("s");
+            e.Record(new[]{"未开始","进行中","已完成","已取消"}[state],now);
+        }
         e.Status=state;
+    }
+    public bool NeedsSettlement(Entry e,int minutes,DateTime now){
+        return e.Running!=0&&minutes>0&&(e.Logged+e.Elapsed(now))>=minutes*60L;
+    }
+    public void ChangeEstimate(Entry e,int minutes,DateTime now){
+        // Always settle against the original deadline before assigning a shorter budget.
+        if(e.Running!=0&&(now.ToUniversalTime().Ticks>=e.DeadlineUtc()||NeedsSettlement(e,minutes,now)))
+            SetStatus(e,2,now);
+        e.Estimate=minutes;
     }
     public void Repeat(Entry e,int rule,DateTime until){
         if(rule==0)return;
@@ -90,8 +178,7 @@ public class Book {
             DateTime day=rule==4?start.AddMonths(i):start.AddDays(rule==3?7*i:i);
             if(day>until)break;
             if(rule==2 && (day.DayOfWeek==DayOfWeek.Saturday || day.DayOfWeek==DayOfWeek.Sunday))continue;
-            Items.Add(new Entry{Title=e.Title,Cat=e.Cat,Day=Key(day),Original=Key(day),Start=e.Start,
-                Estimate=e.Estimate,Remind=e.Remind,Series=e.Series,Note=e.Note,Priority=e.Priority});
+            var copy=e.PlanFor(day);copy.Series=e.Series;Items.Add(copy);
         }
     }
 }
@@ -113,57 +200,5 @@ public class Report {
             day[t.Cat]+=p.Value;Total+=p.Value;
         }
     }
-}
-// The entire personal dataset is one atomic, versioned SQLite document. No user text in SQL.
-class Database : IDisposable {
-    const string Dll="winsqlite3.dll";
-    [DllImport(Dll,CharSet=CharSet.Unicode)] static extern int sqlite3_open16(string name,out IntPtr db);
-    [DllImport(Dll)] static extern int sqlite3_close(IntPtr db);
-    [DllImport(Dll,CharSet=CharSet.Unicode)] static extern int sqlite3_prepare16_v2(IntPtr db,string sql,int size,out IntPtr stmt,IntPtr tail);
-    [DllImport(Dll,CharSet=CharSet.Unicode)] static extern int sqlite3_bind_text16(IntPtr stmt,int i,string value,int size,IntPtr copy);
-    [DllImport(Dll)] static extern int sqlite3_step(IntPtr stmt);
-    [DllImport(Dll)] static extern IntPtr sqlite3_column_text16(IntPtr stmt,int i);
-    [DllImport(Dll)] static extern int sqlite3_finalize(IntPtr stmt);
-    [DllImport(Dll)] static extern IntPtr sqlite3_errmsg16(IntPtr db);
-    IntPtr db;
-    string file;
-    JavaScriptSerializer codec = new JavaScriptSerializer{MaxJsonLength=128*1024*1024};
-    public Database(string path){
-        Directory.CreateDirectory(path);file=Path.Combine(path,"shiguang.db");
-        try{
-            Check(sqlite3_open16(file,out db));
-            Run("CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, data TEXT NOT NULL)");
-        }catch{Dispose();throw;}
-    }
-    void Check(int code){if(code!=0)throw new IOException("SQLite "+code+" "+Marshal.PtrToStringUni(sqlite3_errmsg16(db)));}
-    string Run(string sql,string value=null){
-        IntPtr stmt;
-        Check(sqlite3_prepare16_v2(db,sql,-1,out stmt,IntPtr.Zero));
-        try {
-            if(value!=null)Check(sqlite3_bind_text16(stmt,1,value,-1,new IntPtr(-1)));
-            int rc=sqlite3_step(stmt);
-            if(rc==100)return Marshal.PtrToStringUni(sqlite3_column_text16(stmt,0));
-            if(rc!=101)Check(rc);return null;
-        }finally{sqlite3_finalize(stmt);}
-    }
-    public Book Load(){
-        var json=Run("SELECT data FROM state WHERE id=1");
-        return json==null?Book.New():codec.Deserialize<Book>(json);
-    }
-    public void Save(Book b){
-        Run("INSERT OR REPLACE INTO state VALUES(1,?)",codec.Serialize(b));
-        string dest=file+"."+DateTime.Today.ToString("yyyyMMdd")+".bak";
-        if(!File.Exists(dest))File.Copy(file,dest);
-    }
-    public void Backup(string dest){File.Copy(file,dest,true);}
-    public void VerifyCopy(Database copy){
-        const string sql="SELECT data FROM state WHERE id=1";
-        string state=Run(sql);
-        if(state==null||copy.Run("PRAGMA quick_check")!="ok"||copy.Run(sql)!=state)
-            throw new IOException("新数据库校验未通过。");
-        copy.Load();
-        copy.Run("BEGIN IMMEDIATE");copy.Run("ROLLBACK");
-    }
-    public void Dispose(){if(db!=IntPtr.Zero){sqlite3_close(db);db=IntPtr.Zero;}}
 }
 }

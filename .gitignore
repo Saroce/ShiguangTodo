@@ -27,6 +27,7 @@ data-folder.txt
 .idea/
 *.user
 *.suo
+*.lnk
 Thumbs.db
 Desktop.ini
 .DS_Store

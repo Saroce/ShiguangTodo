@@ -77,6 +77,45 @@ partial class App:Application {
         return (seconds>=3600?(seconds/3600).ToString("00")+":":"")+(seconds/60%60).ToString("00")+":"+(seconds%60).ToString("00");
     }
     static string HM(int minute){return (minute/60).ToString("00")+":"+(minute%60).ToString("00");}
+    static string PlanTime(Entry e){
+        if(e.Start<0)return "全天";
+        if(e.Estimate<=0)return HM(e.Start);
+        int end=e.Start+e.Estimate;
+        return HM(e.Start)+" – "+(end>1440?"次日 "+HM(end-1440):HM(end));
+    }
+    static bool ActualRange(Entry e,out DateTime start,out DateTime end){
+        start=end=DateTime.MinValue;
+        return e.Status==2&&DateTime.TryParseExact(e.StartedAt,"s",CultureInfo.InvariantCulture,DateTimeStyles.None,out start)
+            &&DateTime.TryParseExact(e.DoneAt,"s",CultureInfo.InvariantCulture,DateTimeStyles.None,out end);
+    }
+    static DateTime TimerStart(Entry e){
+        return new DateTime(e.Running,DateTimeKind.Utc).ToLocalTime();
+    }
+    static DateTime? TimerDeadline(Entry e){
+        long ticks=e.DeadlineUtc();
+        return ticks==long.MaxValue?(DateTime?)null:new DateTime(ticks,DateTimeKind.Utc).ToLocalTime();
+    }
+    static string EndTime(DateTime start,DateTime end,string format="HH:mm"){
+        var day=end.Date==start.Date?"":end.Date==start.Date.AddDays(1)?"次日 ":end.ToString("M/d ");
+        return day+end.ToString(format);
+    }
+    static string TaskTime(Entry e){
+        DateTime start,end;
+        if(!ActualRange(e,out start,out end))return PlanTime(e);
+        var format=start.ToString("yyyyMMddHHmm")==end.ToString("yyyyMMddHHmm")?"HH:mm:ss":"HH:mm";
+        return "实际 "+start.ToString(format)+" – "+EndTime(start,end,format);
+    }
+    static string TimeTip(Entry e){
+        DateTime start,end;
+        string plan="计划时间  "+PlanTime(e)+" · 预计 "+e.Estimate+" 分钟";
+        if(e.Running!=0){
+            var deadline=TimerDeadline(e);
+            return "实际开始  "+TimerStart(e).ToString("yyyy-MM-dd HH:mm:ss")+"\n"+
+                (deadline.HasValue?"预计结束  "+deadline.Value.ToString("yyyy-MM-dd HH:mm:ss"):"请手动完成")+"\n"+plan;
+        }
+        return !ActualRange(e,out start,out end)?plan:
+            "实际开始  "+start.ToString("yyyy-MM-dd HH:mm:ss")+"\n实际结束  "+end.ToString("yyyy-MM-dd HH:mm:ss")+"\n"+plan;
+    }
     static string SpanText(long s){
         if(s<60)return s+"秒";
         return (s>=3600?(s/3600)+"小时":"")+(s/60%60>0?(s/60%60)+"分":"");

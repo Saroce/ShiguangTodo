@@ -25,7 +25,7 @@ partial class App {
     int page=1,view=1,period=1;
     DateTime from=DateTime.Today.AddDays(-6),until=DateTime.Today;
     bool exiting,testing;
-    Dictionary<TextBlock,Entry> clocks=new Dictionary<TextBlock,Entry>();
+    event Action<DateTime> clockTick;
     DispatcherTimer tick=new DispatcherTimer(),saveTimer=new DispatcherTimer();
     DateTime nextReminderCheck=DateTime.MinValue,lastMinute=DateTime.MinValue;
     [STAThread] static int Main(string[] args){
@@ -40,6 +40,7 @@ partial class App {
                 using(var s=typeof(App).Assembly.GetManifestResourceStream("skin"))
                     app.Resources.MergedDictionaries.Add((ResourceDictionary)System.Windows.Markup.XamlReader.Load(s));
                 if(!app.testing)root=Storage.Resolve(home);
+                if(!app.testing)app.CheckEmergencyCopies();
                 app.db=new Database(root);
                 app.data=app.db.Load();
                 if(args.Contains("--test")){app.Tests();return 0;}
@@ -61,18 +62,25 @@ partial class App {
         }
     }
     void Initialize(){
+        PurgeExpired(DateTime.Now);data.CompleteDue(DateTime.Now);
         bool firstLaunch=data.Windows.Count==0;
         tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(typeof(App).Assembly.Location),Text="拾光 Todo",Visible=true};
         tray.MouseUp+=(s,e)=>{if(e.Button==Forms.MouseButtons.Right)ShowTrayMenu();};
         tray.DoubleClick+=delegate{Open(1);};
-        tray.BalloonTipClicked+=delegate{Open(0);};
+        tray.BalloonTipClicked+=delegate{OpenReminders();};
         main=new Window{Title="拾光 Todo · 计划中心",MinWidth=900,MinHeight=600,
             Width=Math.Min(SystemParameters.WorkArea.Width*.92,1240),Height=Math.Min(SystemParameters.WorkArea.Height*.9,820),
             WindowStartupLocation=WindowStartupLocation.Manual};
         CenterOnPrimary();
         StyleWindow(main);MainWindow=main;
         main.Closing+=(s,e)=>{if(!exiting){e.Cancel=true;main.Hide();}};
-        main.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.N && Keyboard.Modifiers==ModifierKeys.Control)Edit(null,selected,filter);};
+        bool minimized=false;
+        main.StateChanged+=delegate{
+            bool restored=minimized&&main.WindowState!=WindowState.Minimized;
+            minimized=main.WindowState==WindowState.Minimized;
+            if(restored&&page==1&&view==1){weekScroll=null;PaintMain();}
+        };
+        main.PreviewKeyDown+=Shortcuts;
         var source=(HwndSource)HwndSource.FromHwnd(new WindowInteropHelper(main).EnsureHandle());
         ApplyTheme();
         source.AddHook((IntPtr handle,int msg,IntPtr w,IntPtr l,ref bool handled)=>{
@@ -81,7 +89,7 @@ partial class App {
                 Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(RefreshScreen));
             return IntPtr.Zero;
         });
-        saveTimer.Interval=TimeSpan.FromMilliseconds(500);saveTimer.Tick+=delegate{saveTimer.Stop();Save();};
+        saveTimer.Interval=TimeSpan.FromMilliseconds(500);saveTimer.Tick+=delegate{saveTimer.Stop();Save(true);};
         PreparePair();
         AddWidget("calendar");AddWidget("todo");
         foreach(var k in data.Pins.ToArray())if(data.Cat(k)!=null)AddWidget(k);
@@ -89,26 +97,49 @@ partial class App {
         else if(widgets.Values.All(w=>!w.IsVisible))Open(1);
         Refresh();
         tick.Interval=TimeSpan.FromSeconds(1);tick.Tick+=delegate{Pulse();};tick.Start();
-        SessionEnding+=delegate{StopAll();};
+        SessionEnding+=(s,e)=>{
+            data.CompleteDue(DateTime.Now);
+            if(!Save(false,true)){
+                try{Database.Export(data,Path.Combine(testing?root:home,"应急备份-"+DateTime.Now.ToString("yyyyMMddHHmmss")+".db"));}
+                catch(Exception){e.Cancel=true;ShowSaveError(false);}
+            }
+        };
         Save();
     }
-    void StopAll(){foreach(var e in data.Items)e.Pause(DateTime.Now);Save();}
     void Quit(){
         if(dialog!=null){dialog.Activate();return;}
-        exiting=true;tick.Stop();StopAll();tray.Visible=false;
+        data.CompleteDue(DateTime.Now);
+        if(!Save(false,true)&&!ShowSaveError(true))return;
+        exiting=true;tick.Stop();saveTimer.Stop();tray.Visible=false;
         Shutdown();
     }
-    void Save(){
-        try{db.Save(data);}
-        catch(Exception ex){Notice("无法保存更改","请检查磁盘空间和文件权限。",ex.Message);}
+    void Changed(){
+        var edit=pending;RememberChange();Save();RefreshAffected(edit);
     }
-    void Changed(){Save();Refresh();}
-    void Refresh(){
+    void TickTimers(DateTime now){
+        var running=data.Items.FirstOrDefault(e=>e.Running!=0);
+        if(running!=null&&data.CompleteDue(now)){
+            ClearUndo();Changed();FinishNotice(running);
+        }
+        else if(clockTick!=null)clockTick(now);
+    }
+    void Refresh(){RefreshAffected(null);}
+    void RefreshAffected(EditFrame edit){
         ApplyTheme();
-        clocks.Clear();
-        foreach(var pair in widgets.ToArray())if(pair.Value.IsVisible)PaintWidget(pair.Key,pair.Value);
-        if(main!=null&&main.IsVisible)PaintMain();
+        var changed=edit==null?null:edit.Before.Concat(data.Items.Where(t=>edit.Ids.Contains(t.Id))).ToList();
+        bool all=changed==null||lastRenderDay!=selected||changed.Any(t=>t.Status==1);
+        lastRenderDay=selected;
+        data.Render(()=>{
+            foreach(var pair in widgets.ToArray()){
+                if(!pair.Value.IsVisible)continue;
+                var cat=pair.Key=="todo"?deskFilter:pair.Key;
+                if(!all&&pair.Key!="calendar"&&!changed.Any(t=>t.Day==Book.Key(selected)&&(cat==null||cat==t.Cat)))continue;
+                PaintWidget(pair.Key,pair.Value);
+            }
+            if(main!=null&&main.IsVisible)PaintMain();
+        });
     }
+    DateTime lastRenderDay;
     void Pulse(){
         // Show Desktop can put an otherwise visible window behind the shell without minimizing it.
         foreach(var pair in widgets){
@@ -116,21 +147,26 @@ partial class App {
             if(p.Mode==2&&!p.Hidden&&pair.Value.IsVisible)Native.RecoverDesktop(pair.Value);
         }
         var now=DateTime.Now;
-        foreach(var p in clocks)p.Key.Text=Clock(p.Value.Logged+p.Value.Elapsed(now));
+        TickTimers(now);
         if(lastDay!=now.Date){
-            if(selected==lastDay)selected=now.Date;lastDay=now.Date;Refresh();Save();
+            if(selected==lastDay)selected=now.Date;lastDay=now.Date;PurgeExpired(now);Refresh();Save();
         }
         if(now>=nextReminderCheck){
             nextReminderCheck=now.AddSeconds(10);
             var due=data.Items.Where(e=>e.Status<2&&!e.Notified&&e.Remind>=0&&e.Start>=0&&
                 Book.Date(e.Day).AddMinutes(e.Start-e.Remind)<=now && Book.Date(e.Day).AddMinutes(e.Start+Math.Max(e.Estimate,15))>=now).ToList();
             if(due.Count>0){
+                reminderIds=due.Select(e=>e.Id).ToArray();
                 tray.ShowBalloonTip(10000,"拾光 · 计划提醒",string.Join("\n",due.Select(e=>HM(e.Start)+"  "+e.Title)),Forms.ToolTipIcon.Info);
                 foreach(var e in due)e.Notified=true;Save();
             }
             if(now.Hour!=lastMinute.Hour||now.Minute!=lastMinute.Minute){
                 lastMinute=now;
-                if(main.IsVisible && (page==2 || (page==1&&view==1)))Refresh();
+                if(main.IsVisible&&dialog==null&&Mouse.Captured==null){
+                    if(page==2)RefreshStatistics();
+                    if(page==1&&view==1&&data.Items.Any(e=>e.Running!=0&&e.Estimate==0))PaintMain();
+                    if(main.IsActive)MaybeCarry();
+                }
             }
         }
     }
@@ -142,6 +178,7 @@ partial class App {
     }
     void Open(int which){
         if(dialog!=null){dialog.Activate();return;}
+        weekScroll=null;
         page=which;if(which==0)selected=DateTime.Today;
         if((!main.IsVisible||main.WindowState==WindowState.Minimized)&&
             !SystemParameters.WorkArea.Contains(new Point(main.Left+80,main.Top+32))){
@@ -151,6 +188,7 @@ partial class App {
         if(!main.IsVisible)main.Show();
         if(main.WindowState==WindowState.Minimized)main.WindowState=WindowState.Normal;
         Refresh();main.Activate();
+        if(which<2&&!testing)Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(MaybeCarry));
     }
     static readonly string[] pairKeys={"calendar","todo"};
     void ResetBounds(string key){
@@ -184,15 +222,17 @@ partial class App {
     }
     void RefreshScreen(){
         if(exiting||widgets.Count<2)return;
-        bool moved=PreparePair();
+        // A work-area notification (e.g. a taskbar change) isn't a request to dock.
+        var areas=Forms.Screen.AllScreens.Select(WidgetArea).ToArray();
+        bool moved=pairKeys.Any(k=>!FitsScreen(data.Windows[k],areas))&&PreparePair();
         foreach(var k in widgets.Keys){
             var p=data.Windows[k];
             if(pairKeys.Contains(k)){if(!moved)continue;}
-            else if(!SystemParameters.WorkArea.Contains(new Rect(p.X,p.Y,p.W,p.H)))ResetBounds(k);
+            else if(!FitsScreen(p,areas))ResetBounds(k);
             else continue;
             if(!p.Hidden&&widgets[k].IsVisible)Native.PlaceWithoutActivation(widgets[k],p);
         }
-        Save();
+        Save(true);
     }
     void Reveal(){ShowPair(false);}
     void DockPair(){ShowPair(true);}
@@ -211,7 +251,11 @@ partial class App {
         Changed();
     }
     Place DefaultPlace(string k){
-        return PlaceIn(k,SystemParameters.WorkArea);
+        var area=SystemParameters.WorkArea;
+        var p=PlaceIn(k,area);
+        // Keep the smoke windows clear of the user's pinned widgets on the right.
+        if(testing&&main!=null&&pairKeys.Contains(k))p.X=area.Left+(area.Right-p.X-p.W);
+        return p;
     }
     Place PlaceIn(string k,Rect a){
         double w=Math.Min(448,Math.Max(362,a.Width*.29)),h=Math.Min(464,Math.Max(362,a.Height*.45));
@@ -232,6 +276,7 @@ partial class App {
             WindowStyle=WindowStyle.None,AllowsTransparency=true,ShowInTaskbar=false,Background=Brushes.Transparent,
             ResizeMode=ResizeMode.NoResize,MinWidth=360,MinHeight=k=="calendar"?365:320,Width=p.W,Height=p.H,Left=p.X,Top=p.Y};
         StyleWindow(w);widgets[k]=w;
+        w.PreviewKeyDown+=Shortcuts;
         w.ShowActivated=false;
         w.StateChanged+=delegate{
             if(!exiting&&w.WindowState==WindowState.Minimized&&p.Mode==2&&!p.Hidden)
@@ -239,15 +284,23 @@ partial class App {
                     if(!exiting&&w.IsVisible&&!p.Hidden&&p.Mode==2)Native.RecoverDesktop(w);
                 }));
         };
-        w.Closing+=(s,e)=>{if(!exiting){e.Cancel=true;HideWidget(k);}};
+        w.Closing+=(s,e)=>{
+            if(exiting||!widgets.ContainsKey(k)||widgets[k]!=w)return;
+            if(pairKeys.Contains(k)){e.Cancel=true;HideWidget(k);}
+            else RemovePinned(k,w,false);
+        };
         if(!p.Hidden){w.Show();PaintWidget(k,w);ApplyMode(k);}
     }
     void HideWidget(string k){
         var w=widgets[k];data.Windows[k].Hidden=true;w.Hide();
-        if(data.Pins.Remove(k)){
-            widgets.Remove(k);scrollers.Remove(k);
-            if(main.IsVisible)PaintMain();
-        }
+        if(data.Pins.Contains(k))RemovePinned(k,w,true);
+        else Save(true);
+    }
+    void RemovePinned(string k,Window w,bool close){
+        data.Windows[k].Hidden=true;
+        data.Pins.Remove(k);widgets.Remove(k);scrollers.Remove(k);
+        w.Content=null;if(close)w.Close();
+        if(main!=null&&main.IsVisible)PaintMain();
         Save();
     }
     void Pin(string k){
@@ -260,31 +313,64 @@ partial class App {
         w.Topmost=p.Mode==1;
         if(w.IsVisible&&!p.Hidden)Native.Raise(w,p);
     }
+    // The manifest uses system DPI. Screen coordinates are pixels, Place uses WPF units.
+    static Rect WidgetArea(Forms.Screen screen){
+        var a=screen.WorkingArea;
+        var dpi=VisualTreeHelper.GetDpi(new DrawingVisual());
+        return new Rect(a.Left/dpi.DpiScaleX,a.Top/dpi.DpiScaleY,a.Width/dpi.DpiScaleX,a.Height/dpi.DpiScaleY);
+    }
+    static bool FitsScreen(Place p,Rect[] areas){
+        var bounds=new Rect(p.X,p.Y,p.W,p.H);
+        return areas.Any(a=>a.Contains(bounds));
+    }
+    static void FitWidget(Place p,Rect area,double minW,double minH){
+        p.W=Math.Max(minW,Math.Min(p.W,area.Width));
+        p.H=Math.Max(minH,Math.Min(p.H,area.Height));
+        p.X=Math.Max(area.Left,Math.Min(p.X,area.Right-p.W));
+        p.Y=Math.Max(area.Top,Math.Min(p.Y,area.Bottom-p.H));
+    }
+    static void DropWidget(Window w,Place p,Point position,System.Drawing.Point cursor){
+        p.X=position.X;p.Y=position.Y;
+        FitWidget(p,WidgetArea(Forms.Screen.FromPoint(cursor)),w.MinWidth,w.MinHeight);
+        w.Width=p.W;w.Height=p.H;
+        Native.PlaceWithoutActivation(w,p);
+    }
+    static void ResizeWidget(Window w,Place p,Point requested,Rect area){
+        w.Width=p.W=Math.Max(w.MinWidth,Math.Min(area.Right-p.X,requested.X));
+        w.Height=p.H=Math.Max(w.MinHeight,Math.Min(area.Bottom-p.Y,requested.Y));
+    }
     void MoveHandle(FrameworkElement h,Window w,Place p,bool resize){
-        Point start=new Point();double x=0,y=0;bool moving=false;
+        System.Drawing.Point start=new System.Drawing.Point();
+        Point origin=new Point();bool moving=false;Rect area=Rect.Empty;
+        Func<System.Drawing.Point,Point> target=cursor=>origin+
+            PresentationSource.FromVisual(w).CompositionTarget.TransformFromDevice.Transform(
+                new Vector(cursor.X-start.X,cursor.Y-start.Y));
         h.Cursor=p.Locked?Cursors.Arrow:resize?Cursors.SizeNWSE:Cursors.SizeAll;
         h.MouseLeftButtonDown+=(s,e)=>{
             if(p.Locked||e.Handled)return;
-            start=h.PointToScreen(e.GetPosition(h));x=resize?w.Width:p.X;y=resize?w.Height:p.Y;
-            moving=true;h.CaptureMouse();e.Handled=true;
+            start=Forms.Cursor.Position;origin=resize?new Point(w.Width,w.Height):new Point(p.X,p.Y);
+            if(resize)area=WidgetArea(Forms.Screen.FromPoint(start));
+            moving=h.CaptureMouse();e.Handled=true;
         };
         h.MouseMove+=(s,e)=>{
             if(!moving||!h.IsMouseCaptured)return;
-            var diff=h.PointToScreen(e.GetPosition(h))-start;
-            diff=PresentationSource.FromVisual(w).CompositionTarget.TransformFromDevice.Transform(diff);
-            var area=SystemParameters.WorkArea;
+            var next=target(Forms.Cursor.Position);
             if(resize){
-                w.Width=p.W=Math.Max(w.MinWidth,Math.Min(area.Right-p.X,x+diff.X));
-                w.Height=p.H=Math.Max(w.MinHeight,Math.Min(area.Bottom-p.Y,y+diff.Y));
+                ResizeWidget(w,p,next,area);
+                saveTimer.Stop();saveTimer.Start();
             }
-            else{
-                p.X=Math.Max(area.Left,Math.Min(x+diff.X,area.Right-p.W));
-                p.Y=Math.Max(area.Top,Math.Min(y+diff.Y,area.Bottom-p.H));
-                Native.Move(w,p.X,p.Y);
-            }
+            // Follow the pointer across monitor edges. Only constrain the final drop.
+            else Native.Move(w,next.X,next.Y);
+        };
+        h.MouseLeftButtonUp+=delegate{if(moving)h.ReleaseMouseCapture();};
+        h.LostMouseCapture+=delegate{
+            if(!moving)return;
+            moving=false;
+            if(resize||exiting)return;
+            var cursor=Forms.Cursor.Position;
+            DropWidget(w,p,target(cursor),cursor);
             saveTimer.Stop();saveTimer.Start();
         };
-        h.MouseLeftButtonUp+=delegate{if(moving){moving=false;h.ReleaseMouseCapture();}};
     }
 }
 static class Native {

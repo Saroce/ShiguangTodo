@@ -9,10 +9,31 @@ using System.Windows.Media;
 using Microsoft.Win32;
 namespace Shiguang {
 partial class App {
+    WeakReference statisticsViewport;
+    int insightPage,heatYear;
+    DateTime insightDate,reviewWeek;
+
     FrameworkElement Stats(DateTime a,DateTime b){
-        var r=new Report(data,a,b,filter,DateTime.Now);
+        var scroll=Scroll(StatsBody(a,b,DateTime.Now));
+        statisticsViewport=new WeakReference(scroll);
+        return scroll;
+    }
+    // Leave the date pickers, category controls and other windows untouched.
+    void RefreshStatistics(bool toTop=false){
+        var scroll=statisticsViewport==null?null:statisticsViewport.Target as ScrollViewer;
+        if(page!=2||scroll==null)return;
+        DateTime a,b;Range(period,out a,out b);
+        double offset=toTop?0:scroll.VerticalOffset;
+        scroll.Content=StatsBody(a,b,DateTime.Now);
+        scroll.ScrollToVerticalOffset(offset);
+    }
+    FrameworkElement StatsBody(DateTime a,DateTime b,DateTime now){
+        var anchor=period==3?b.Date:selected.Date;
+        if(anchor!=insightDate||heatYear==0){
+            insightDate=anchor;heatYear=anchor.Year;reviewWeek=Book.Monday(anchor);
+        }
+        var r=new Report(data,a,b,filter,now);
         var cats=data.Categories.Where(c=>filter==null||filter==c.Id).ToList();
-        int days=r.Daily.Count;
         var row=G(-1,-1,-1,-1);
         var names=new[]{"实际投入","计划时间","已完成","完成率"};
         var vals=new[]{SpanText(r.Total),SpanText(60L*r.Planned),r.Done+"/"+r.Count,Pct(r.Done,r.Count)};
@@ -21,11 +42,29 @@ partial class App {
             var pad=Box(Stack(T(names[i],14,Sub),Space(4),new Viewbox{Height=42,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Left,Child=number}));
             pad.Padding=M(16,8);pad.BorderBrush=B(Line);pad.BorderThickness=new Thickness(i==0?0:1,0,0,0);Add(row,pad,i);
         }
-        var charts=G(-1.25,14,-1);
+        var tabs=H();
+        var labels=new[]{"概览","计划对比","每周复盘","年度投入"};
+        for(int i=0;i<labels.Length;i++){
+            int target=i;
+            Add(tabs,Small(labels[i],()=>{insightPage=target;RefreshStatistics(true);},insightPage==i));
+            Add(tabs,Space(3));
+        }
+        var streak=StreakLabel(now.Date);
+        var body=Stack(row,Space(10),Pair(tabs,streak),Space(12));
+        if(insightPage==1)Add(body,ComparePlans(r,cats));
+        else if(insightPage==2)Add(body,WeeklyReview(cats,now));
+        else if(insightPage==3)Add(body,AnnualHeatmap(now));
+        else Add(body,StatsOverview(r,cats));
+        Add(body,Space(12));return body;
+    }
+    FrameworkElement StatsOverview(Report r,List<Category> cats){
+        int days=r.Daily.Count;
+        var charts=G(-1.1,14,-1);
         var left=Rows(0,-1);var right=Rows(0,-1);
         var bars=G(36,-1);bars.Margin=Top(15);
         int step=days>90?30:days>31?7:1;
-        var buckets=Enumerable.Range(0,(days+step-1)/step).Select(i=>r.Daily.OrderBy(p=>p.Key).Skip(step*i).Take(step).ToList()).ToList();
+        var series=r.Daily.OrderBy(p=>p.Key,StringComparer.Ordinal).ToList();
+        var buckets=Enumerable.Range(0,(days+step-1)/step).Select(i=>series.GetRange(i*step,Math.Min(step,days-i*step))).ToList();
         var top=Math.Max(1,Math.Ceiling(buckets.Max(g=>g.Sum(v=>v.Value.Values.Sum()))/3600.0));
         top=top>4?Math.Ceiling(top/4)*4:top;
         var axis=G();axis.Height=182;
@@ -90,9 +129,9 @@ partial class App {
             Add(line,H(Dot(c.Color),Space(8),T(c.Name,13)));Add(line,Bar(goal==0?0:value/goal,c.Color,10),1);
             var text=T(Hours(value)+" / "+(goal==0?"未设置":Hours((long)goal)),13,Sub);text.HorizontalAlignment=HorizontalAlignment.Right;Add(line,text,2);Add(goals,line);
         }
-        var body=Stack(row,Space(16),charts,Space(14),Box(goals,Paper,12,16,Line),Space(12));
+        var body=Stack(charts,Space(14),Box(goals,Paper,12,16,Line),Space(12));
         if(r.Total==0)Add(body,T("还没有用时记录。点击便签中的播放按钮开始计时，或在编辑任务时补录分钟数。",13,Sub));
-        return Scroll(body);
+        return body;
     }
     static string Cell(string s){
         if(s==null)s="";
@@ -103,13 +142,22 @@ partial class App {
         DateTime a,b;Range(period,out a,out b);
         var dlg=new SaveFileDialog{FileName="拾光_"+Book.Key(a)+"_"+Book.Key(b)+".csv",Filter="CSV 表格|*.csv"};
         if(dlg.ShowDialog(main)!=true)return;
-        var lines=new List<string>{"记录类型,日期,任务,分类,状态,计划分钟,实际秒数,完成时间,初始计划日,备注"};
-        foreach(var e in data.Items.Where(t=>filter==null||filter==t.Cat).Select(t=>t.Snapshot(DateTime.Now))){
+        try{File.WriteAllLines(dlg.FileName,ExportRows(a,b,DateTime.Now),new UTF8Encoding(true));}
+        catch(Exception e){Notice("导出失败","请检查文件是否正在使用，或换个目录重试。",e.Message);}
+    }
+    IEnumerable<string> ExportRows(DateTime a,DateTime b,DateTime now){
+        yield return "记录类型,日期,任务,分类,状态,计划分钟,实际秒数,完成时间,初始计划日,备注,任务ID,计入计划统计";
+        var start=Book.Key(a);var end=Book.Key(b);
+        Func<string,bool> within=key=>String.CompareOrdinal(key,start)>=0&&String.CompareOrdinal(key,end)<=0;
+        foreach(var task in data.Items.Where(t=>filter==null||filter==t.Cat)){
+            var e=task.Snapshot(now);
+            bool plan=within(e.Day);
+            if(!plan&&!e.Seconds.Keys.Any(within))continue;
             string common=Cell(e.Title)+","+Cell(data.Cat(e.Cat).Name)+","+States[e.Status]+",";
-            if(Book.Date(e.Day)>=a&&Book.Date(e.Day)<=b)lines.Add("计划,"+e.Day+","+common+e.Estimate+",,"+e.DoneAt+","+e.Original+","+Cell(e.Note));
-            foreach(var pair in e.Seconds.Where(p=>Book.Date(p.Key)>=a&&Book.Date(p.Key)<=b))lines.Add("用时,"+pair.Key+","+common+","+pair.Value+",,,");
+            if(plan)yield return "计划,"+e.Day+","+common+e.Estimate+",,"+Cell(task.DoneAt)+","+Cell(e.Original)+","+Cell(e.Note)+","+Cell(e.Id)+","+(e.Status==3?"否":"是");
+            foreach(var pair in e.Seconds.Where(p=>within(p.Key)))
+                yield return "用时,"+pair.Key+","+common+","+pair.Value+",,,,"+Cell(e.Id)+",否";
         }
-        try{File.WriteAllLines(dlg.FileName,lines,new UTF8Encoding(true));}catch(Exception e){Notice("导出失败","请检查文件是否正在使用，或换个目录重试。",e.Message);}
     }
     FrameworkElement SettingRow(string glyph,string label,FrameworkElement control,Action click=null){
         var name=H(Icon(glyph,16,Blue),Space(10),T(label,14,Ink));
@@ -142,12 +190,12 @@ partial class App {
             Reveal();
         },true));
         var style=Stack(Pair(T("桌面组件",18,Ink,true),actions),Space(6),
-            T("月历与便签在主屏打开。贴回桌面时会自动收起计划中心。",13,Sub),Space(16));
+            T("拖动标题可移到副屏。贴回桌面时，月历与便签会回到主屏，计划中心会自动收起。",13,Sub),Space(16));
         var slider=new Slider{Minimum=.55,Maximum=1,Value=data.Glass,Width=104,TickFrequency=.05,IsSnapToTickEnabled=true,
             IsMoveToPointEnabled=true,Foreground=B(Blue),Background=B(data.Dark?"#486078":"#D1DFEF"),Template=(ControlTemplate)FindResource("OpacitySlider")};
         System.Windows.Automation.AutomationProperties.SetName(slider,"组件背景不透明度");
         var percent=T(data.Glass.ToString("0%"),13,Blue,true);percent.Width=43;percent.TextAlignment=TextAlignment.Right;
-        slider.ValueChanged+=delegate{data.Glass=slider.Value;percent.Text=data.Glass.ToString("0%");clocks.Clear();foreach(var v in widgets)if(v.Value.IsVisible)PaintWidget(v.Key,v.Value);saveTimer.Stop();saveTimer.Start();};
+        slider.ValueChanged+=delegate{data.Glass=slider.Value;percent.Text=data.Glass.ToString("0%");foreach(var v in widgets)if(v.Value.IsVisible)PaintWidget(v.Key,v.Value);saveTimer.Stop();saveTimer.Start();};
         var opacity=SettingRow("\uE790","不透明度",H(slider,percent));
         var dark=SettingSwitch("\uE708","深色外观",data.Dark,()=>{data.Dark=!data.Dark;Changed();});
         var fold=SettingSwitch("\uE73E","折叠完成和取消的任务",data.Fold,()=>{data.Fold=!data.Fold;Changed();});
@@ -162,6 +210,10 @@ partial class App {
             }Refresh();}catch(Exception ex){Notice("无法更改启动设置","请检查当前账户的权限。",ex.Message);}
         });
         Add(style,Two(opacity,dark));Add(style,Space(10));Add(style,Two(fold,login));
+        var finish=SettingSwitch("\uE91C","计时结束弹窗",data.NotifyFinish,()=>{data.NotifyFinish=!data.NotifyFinish;Changed();});
+        var audio=SettingSwitch("\uE767","计时结束提示音",data.SoundFinish,()=>{data.SoundFinish=!data.SoundFinish;Changed();});
+        var carry=SettingSwitch("\uE823","首次打开时提醒昨日待办",data.CarryPrompt,()=>{data.CarryPrompt=!data.CarryPrompt;Changed();});
+        Add(style,Space(10));Add(style,Two(finish,audio));Add(style,Space(10));Add(style,carry);
         var cats=Stack(Pair(T("便签分类与每周目标",18,Ink,true),Small("＋ 新建分类",()=>CategoryForm(null),true)),Space(9));
         var tiles=new List<FrameworkElement>();
         foreach(var c in data.Categories){
@@ -179,8 +231,8 @@ partial class App {
             T("更改目录时一起迁移任务、计时、设置和每日备份。原文件保留，校验通过后切换。",13,Sub),Space(13),
             H(Primary("更改目录并迁移",ChangeFolder),Space(10),Small("备份数据库",()=>{
                 var save=new SaveFileDialog{Filter="SQLite 备份|*.db",FileName="拾光-"+Book.Key(DateTime.Today)+".db"};
-                if(save.ShowDialog(main)==true)try{db.Save(data);db.Backup(save.FileName);}catch(Exception e){Notice("备份失败","请选择其他文件名或保存位置。",e.Message);}
-            },true),Space(8),Small("退出拾光",Quit)));
+                if(save.ShowDialog(main)==true)try{Database.Export(data,save.FileName);}catch(Exception e){Notice("备份失败","请选择其他文件名或保存位置。",e.Message);}
+            },true),Space(8),Small("备份管理",BackupManager,true),Space(8),Small("退出拾光",Quit)));
         var panel=Stack(Space(18),Box(style,Paper,12,18,Line),Space(14),Box(cats,Paper,12,18,Line),Space(14),Box(storage,Paper,12,18,Line));
         return Scroll(panel);
     }

@@ -1,0 +1,128 @@
+/* Reports, habit cards and their bottom sheets share the app's theme. */
+.rp-page, .rp-panel, .rp-form label, .rp-form #rp-days, .rp-summary, .rp-scope, .rp-goal, .rp-compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-page { font-size: 14px; overflow-wrap: anywhere; }
+.rp-page > *, .rp-panel > *, .rp-pair > *, .rp-grow, .rp-page button { min-width: 0; }
+.rp-pair { gap: 10px; }
+.rp-pair h1 { margin: 0; }
+.rp-title { display: block; font-size: 16px; line-height: 1.45; color: var(--ink); }
+.rp-note { font-size: 12px; line-height: 1.6; color: var(--muted); }
+.rp-title + .rp-note { margin-top: 3px; }
+.rp-accent, .rp-page .rp-link { color: var(--accent); }
+.rp-accent { white-space: nowrap; }
+.rp-page .rp-link { background: transparent; padding: 0 8px; min-height: 40px; font-size: 14px; font-weight: 600; }
+.rp-page .rp-cat { padding: 0; text-align: left; min-height: 35px; color: var(--ink); }
+.rp-page .btn, .rp-custom, .rp-streak, .rp-progress, .rp-scale, .rp-symbol {
+  display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+}
+.rp-blank { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 30px 4px; }
+.rp-blank .btn { margin-top: 9px; }
+.rp-demo { display: flex; gap: 7px; margin: 0 0 10px; }
+.rp-symbol, .rp-demo > span { border-radius: 50%; color: white; background: #077966; width: 20px; height: 20px; }
+.rp-demo > span { width: 32px; height: 32px; display: grid; place-items: center; }
+.rp-demo > span:last-child { background: var(--soft); color: var(--accent); }
+.rp-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+.rp-nav { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px; align-items: center; }
+.rp-nav button, .rp-custom {
+  min-height: 42px; padding: 3px 0; color: var(--ink); background: transparent; font-size: 15px; font-weight: 600;
+}
+.rp-nav .rp-arrow { display: grid; place-items: center; border-radius: 14px; }
+.rp-page > .rp-nav .rp-arrow, .rp-scope .rp-arrow { background: var(--paper); }
+.rp-nav button:disabled { opacity: .32; }
+.rp-summary { gap: 8px; margin: 0 1px 4px; }
+.rp-meter { height: 7px; width: 100%; overflow: hidden; border-radius: 20px; background: var(--line); }
+.rp-meter i { display: block; height: 100%; border-radius: inherit; }
+.rp-card-foot { display: flex; align-items: center; gap: 6px; margin: -7px -5px -10px 0; }
+.rp-card-foot .rp-note { flex: 1; }
+.rp-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; text-align: center; }
+.rp-labels { font-size: 12px; color: var(--muted); }
+.rp-week button, #rp-days span {
+  display: grid; justify-items: center; align-content: center; gap: 6px;
+  min-height: 56px; padding: 5px 0; background: var(--soft); color: var(--accent); border-radius: 11px;
+  font-size: 12px; white-space: nowrap; line-height: 1.2;
+}
+.rp-mark i { display: grid; place-items: center; font-style: normal; height: 18px; font-size: 14px; }
+.rp-week button:disabled { background: var(--bg); color: var(--muted); opacity: .65; }
+.rp-week .rp-hday, #rp-days span { min-height: 40px; font-size: 14px; }
+.rp-week .rp-yes, #rp-days input:checked + span { color: white; background: #077966; font-weight: 700; }
+.rp-now { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rp-week .rp-now.rp-yes { outline-color: #40baa4; }
+.rp-metrics { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 14px; padding: 14px 0; background: var(--soft); text-align: center; }
+.rp-metrics b { display: block; font-size: 18px; margin-top: 5px; }
+.rp-form label, .rp-form #rp-days { gap: 6px; font-size: 13px; color: var(--muted); }
+.rp-form input, .rp-form select { font-size: 15px; color: var(--ink); }
+.rp-form [hidden], .rp-form #rp-days[hidden] { display: none; }
+#rp-days label { position: relative; }
+#rp-days input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; }
+#rp-days input:focus-visible + span { outline: 2px solid var(--accent); }
+#rp-days span { background: var(--bg); }
+
+.rp-scope { gap: 10px; }
+.rp-tabs { display: flex; padding: 4px; border-radius: 14px; background: var(--paper); }
+.rp-tabs button {
+  flex: 1; min-height: 38px; font-size: 14px; white-space: nowrap; border-radius: 11px;
+  padding: 5px 0; background: transparent; color: var(--muted); font-weight: 500;
+}
+.rp-tabs button[aria-pressed="true"] { background: var(--soft); color: var(--accent); font-weight: 700; }
+.rp-filter .chip { overflow-wrap: normal; white-space: nowrap; }
+.rp-filter .rp-dot { margin-right: 3px; }
+.rp-summary-grid, .rp-basics { display: grid; align-items: center; gap: 8px; grid-template-columns: 1.25fr 1fr; }
+.rp-total { display: block; margin-top: 4px; font-size: clamp(21px, 6.5vw, 32px); color: var(--accent); letter-spacing: -.03em; }
+.rp-ring { width: 78px; height: 78px; justify-self: center; border-radius: 50%; padding: 7px;
+  background: conic-gradient(var(--accent) var(--progress), var(--line) var(--progress));
+}
+.rp-ring > div { height: 100%; background: var(--paper); display: grid; align-content: center; justify-items: center; border-radius: 50%; }
+.rp-ring b { font-size: 19px; }
+.rp-ring .rp-note { font-size: 11px; }
+.rp-basics { border-top: 1px solid var(--line); padding-top: 12px; }
+.rp-basics strong { font-size: 17px; }
+.rp-basics > div:last-child { text-align: center; border-left: 1px solid var(--line); }
+.rp-streak { justify-self: start; background: var(--soft); color: var(--accent); font-size: 12px; padding: 5px 12px 5px 6px; border-radius: 18px; }
+.rp-plot {
+  display: flex; width: 100%; padding-top: 4px;
+  background: linear-gradient(to bottom, var(--line) 1px, transparent 1px) 0 4px / 100% 31px repeat-y;
+}
+.rp-plot button {
+  flex: 1; display: grid; grid-template: 124px 26px / minmax(0, 1fr); place-items: end center; padding: 0;
+  background: transparent; overflow: visible; border-radius: 0;
+}
+.rp-plot button span { width: 76%; max-width: 40px; display: flex; flex-direction: column-reverse; height: 100%; }
+.rp-plot button i { display: block; min-height: 1px; }
+.rp-plot button i:last-child { border-radius: 4px 4px 0 0; }
+.rp-plot small { font-size: 11px; white-space: nowrap; color: var(--muted); }
+.rp-goal, .rp-compare { gap: 5px; }
+.rp-compare { border-top: 1px solid var(--line); padding-top: 12px; }
+.rp-bar-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; gap: 8px; color: var(--muted); font-size: 12px; align-items: center; }
+.rp-bar-row > span:last-child { min-width: 6em; text-align: right; }
+.rp-weekly { display: grid; grid-template-columns: 3.2em 1fr 1fr 1.15fr; gap: 4px; padding: 10px 0; font-size: 12px; text-align: right; }
+.rp-weekly + .rp-weekly { border-top: 1px solid var(--line); }
+.rp-weekly:first-child { color: var(--muted); }
+.rp-weekly span:first-child { text-align: left; }
+.rp-weekly:not(:first-child) span:last-child { color: var(--accent); font-weight: 600; }
+.rp-scale { font-size: 11px; color: var(--muted); gap: 3px; }
+.rp-scale i { width: 10px; height: 10px; border-radius: 3px; }
+.rp-year { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px 12px; }
+.rp-year button { display: grid; align-content: start; padding: 0; gap: 5px; background: transparent; font-size: 12px; text-align: left; color: var(--ink); }
+.rp-mini { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.rp-mini i { border-radius: 2px; padding-top: 100%; }
+.rp-mini .rp-now { outline-width: 1px; }
+.rp-page .rp-heat-0 { background: var(--line); color: var(--muted); }
+.rp-page .rp-heat-1 { background: #c1f1de; color: #124f46; }
+.rp-page .rp-heat-2 { background: #7ed8b7; color: #0c473c; }
+.rp-page .rp-heat-3 { background: #249577; color: white; }
+.rp-page .rp-heat-4 { background: #055d50; color: white; }
+.rp-day-item { display: flex; align-items: center; padding: 11px 0; gap: 8px; background: transparent; color: var(--ink); border-top: 1px solid var(--line); }
+.rp-day-item > span { flex: 1; text-align: left; }
+@media (max-width: 360px) {
+  .rp-tabs button, .rp-page .rp-link { font-size: 13px; }
+  .rp-page .panel { padding: 12px; }
+  .rp-week { gap: 4px; }
+  .rp-week .rp-mark:not(.rp-hday) { font-size: 11px; }
+  .rp-nav .rp-nav-title { font-size: 13px; }
+  .rp-page .rp-accent { font-size: 13px; }
+  .rp-scale { gap: 2px; }
+}

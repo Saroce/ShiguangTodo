@@ -11,10 +11,20 @@ public class Category {
     public string Id = Guid.NewGuid().ToString("N"), Name, Color;
     public int Goal; // weekly minutes
 }
-public class Entry {
+public partial class Entry {
     public string Id=Guid.NewGuid().ToString("N"), Title="", Cat, Day, Original, Note="", Series, StartedAt, DoneAt;
     public int Start=-1, Estimate=30, Status, Priority, Remind=-1;
     public bool Notified, Customized;
+    public string FocusDay;
+    // Unscheduled tasks retain an internal reference day, never a planned slot.
+    public bool Inbox;
+    public string DueDay,ParentId;
+    public List<string> Tags=new List<string>();
+    public List<CheckStep> Steps=new List<CheckStep>();
+    public long SnoozeUtc,LastReminderUtc; // UTC ticks. A snooze overrides a delivered alert.
+    // Freeze the chosen policy at launch. Older databases default to AutoFinish.
+    public int TimerMode;
+    public long ExtraSeconds;
     public int Order;
     public string DeletedAt, DeleteGroup;
     public List<string> History=new List<string>();
@@ -22,6 +32,9 @@ public class Entry {
         var other=(Entry)MemberwiseClone();
         other.Seconds=new Dictionary<string,long>(Seconds);
         other.History=new List<string>(History);
+        other.Tags=new List<string>(Tags);
+        other.Steps=Steps.Select(step=>step.Copy()).ToList();
+        if(Pomodoro!=null)other.Pomodoro=Pomodoro.Copy();
         return other;
     }
     public void Record(string message){Record(message,DateTime.Now);}
@@ -30,39 +43,61 @@ public class Entry {
     }
     public Entry PlanFor(DateTime d){
         return new Entry{Title=Title,Cat=Cat,Day=Book.Key(d),Original=Book.Key(d),Start=Start,
+            Tags=new List<string>(Tags),Steps=Steps.Select(step=>step.Copy(true)).ToList(),DueDay=DueFor(d),
             Estimate=Estimate,Remind=Remind,Note=Note,Priority=Priority};
+    }
+    // A new occurrence inherits the offset. Moving an existing task never moves its due date.
+    internal string DueFor(DateTime d){
+        if(DueDay==null||Inbox||Day==null)return DueDay;
+        return Book.Key(d.AddDays((Book.Date(DueDay)-Book.Date(Day)).Days));
     }
     public long Running; // UTC ticks
     public Dictionary<string,long> Seconds = new Dictionary<string,long>();
     public long Logged { get {return Seconds.Values.Sum();} }
     public bool IsOverdue(DateTime now) {
-        return Status<2&&Running==0&&Book.Date(Day)<now.Date;
+        return !Inbox&&Status<2&&Running==0&&Book.Date(Day)<now.Date;
     }
     public long DeadlineUtc() {
         // Earlier versions could have logged part of the budget before this run.
-        return Running==0||Estimate<=0 ? long.MaxValue :
-            Running+Math.Max(0,Estimate*60L-Logged)*TimeSpan.TicksPerSecond;
+        if(Running==0||Estimate<=0)return long.MaxValue;
+        long seconds=Math.Max(0,Estimate*60L+ExtraSeconds-Logged);
+        if(Pomodoro!=null)seconds=Pomodoro.WallForFocus(seconds);
+        return Running+Math.Min(seconds*TimeSpan.TicksPerSecond,DateTime.MaxValue.Ticks-Running);
+    }
+    public bool InOvertime(DateTime now){
+        return TimerMode!=Book.AutoFinish&&Running!=0&&now.ToUniversalTime().Ticks>=DeadlineUtc();
+    }
+    long EndUtc(DateTime now){
+        long utc=now.ToUniversalTime().Ticks;
+        if(TimerMode==Book.AutoFinish)utc=Math.Min(utc,DeadlineUtc());
+        return Math.Max(Running,utc);
     }
     public long Elapsed(DateTime now) {
-        return Running==0 ? 0 : Math.Max(0,(Math.Min(now.ToUniversalTime().Ticks,DeadlineUtc())-Running)/TimeSpan.TicksPerSecond);
+        return WorkedSeconds(WallSeconds(now));
     }
     internal void FinishTimer(DateTime now) {
         if(Running==0)return;
-        long end=Math.Max(Running,Math.Min(now.ToUniversalTime().Ticks,DeadlineUtc()));
+        long end=EndUtc(now);
         StartedAt=new DateTime(Running,DateTimeKind.Utc).ToLocalTime().ToString("s");
         DoneAt=new DateTime(end,DateTimeKind.Utc).ToLocalTime().ToString("s");
         // Split whole elapsed seconds at local midnight without losing a second to rounding.
-        end=(Running/TimeSpan.TicksPerSecond+Elapsed(now))*TimeSpan.TicksPerSecond;
-        DateTime cursor=new DateTime(Running/TimeSpan.TicksPerSecond*TimeSpan.TicksPerSecond,DateTimeKind.Utc);
+        long origin=Running/TimeSpan.TicksPerSecond*TimeSpan.TicksPerSecond;
+        end=origin+WallSeconds(now)*TimeSpan.TicksPerSecond;
+        DateTime cursor=new DateTime(origin,DateTimeKind.Utc);
+        long worked=0;
         while(cursor.Ticks<end) {
             var local=cursor.ToLocalTime();
             long next=Math.Min(end,local.Date.AddDays(1).ToUniversalTime().Ticks);
             string key=Book.Key(local);
-            if(!Seconds.ContainsKey(key)) Seconds[key]=0;
-            Seconds[key]+=(next-cursor.Ticks)/TimeSpan.TicksPerSecond;
+            long total=WorkedSeconds((next-origin)/TimeSpan.TicksPerSecond);
+            if(total>worked){
+                if(!Seconds.ContainsKey(key)) Seconds[key]=0;
+                Seconds[key]+=total-worked;
+                worked=total;
+            }
             cursor=new DateTime(next,DateTimeKind.Utc);
         }
-        Running=0;
+        Running=ExtraSeconds=0;TimerMode=Book.AutoFinish;Pomodoro=null;
     }
     public Entry Snapshot(DateTime now) {
         if(Running==0)return this;
@@ -79,7 +114,15 @@ public class Place {
 public class Book {
     public List<Entry> Items=new List<Entry>();
     public List<Entry> Trash=new List<Entry>(), Templates=new List<Entry>();
+    public List<SmartList> SmartLists=new List<SmartList>();
+    public List<Habit> Habits=new List<Habit>();
+    public bool UsePomodoro;
+    public PomodoroRhythm Rhythm=new PomodoroRhythm();
     public bool NotifyFinish=true, SoundFinish, CarryPrompt=true;
+    public bool GlobalQuickAdd;
+    public const int AutoFinish=0, KeepTiming=1, AskAtZero=2;
+    public const long MaxExtraSeconds=36500L*24*60*60;
+    public int TimerMode;
     public int BackupDays=30;
     public string LastCarryPrompt;
     internal Book SettingsSnapshot(){
@@ -88,13 +131,19 @@ public class Book {
         return b;
     }
     // Share one lookup during a refresh. Never cache across edits or timer ticks.
-    ILookup<string,Entry> days;
+    ILookup<string,Entry> days,children;
     internal void Render(Action render){
-        var previous=days;
-        try{days=Items.ToLookup(x=>x.Day);render();}
-        finally{days=previous;}
+        var previous=days;var previousChildren=children;
+        try{
+            days=Items.Where(x=>!x.Inbox).ToLookup(x=>x.Day);
+            children=Items.Where(x=>x.ParentId!=null).ToLookup(x=>x.ParentId);
+            render();
+        }finally{days=previous;children=previousChildren;}
     }
-    internal ILookup<string,Entry> ByDay(){return days??Items.ToLookup(x=>x.Day);}
+    internal ILookup<string,Entry> ByDay(){return days??Items.Where(x=>!x.Inbox).ToLookup(x=>x.Day);}
+    public IEnumerable<Entry> ChildrenOfTask(string id){
+        return children==null?Items.Where(e=>e.ParentId==id):children[id];
+    }
     public List<Category> Categories=new List<Category>();
     public Dictionary<string,Place> Windows=new Dictionary<string,Place>();
     public double Glass=.89;
@@ -122,34 +171,45 @@ public class Book {
     }
     public IEnumerable<Entry> ForDay(DateTime day,string cat=null){
         var key=Key(day);
-        var entries=days!=null?days[key]:Items.Where(e=>e.Day==key);
+        var entries=days!=null?days[key]:Items.Where(e=>!e.Inbox&&e.Day==key);
         return entries.Where(e=>cat==null || cat==e.Cat)
           .OrderBy(e=>e.Status>=2?3:e.Running!=0?0:e.Status==1?1:2)
           .ThenBy(e=>e.Order==0?int.MaxValue:e.Order)
           .ThenByDescending(e=>e.Priority).ThenBy(e=>e.Start<0?1441:e.Start);
     }
-    public bool StartTimer(Entry e,DateTime now){
+    public bool StartTimer(Entry e,DateTime now,bool? pomodoro=null){
         if(e.Status>=2||e.Running!=0||!CanActivate(e)||(e.Estimate>0&&e.Logged>=e.Estimate*60L))return false;
         e.Status=1;e.StartedAt=e.DoneAt=null;e.Running=now.ToUniversalTime().Ticks;
-        e.Record("开始计时",now);
+        e.TimerMode=TimerMode;e.ExtraSeconds=0;
+        e.Pomodoro=(pomodoro??UsePomodoro)?new PomodoroRun{Rhythm=Rhythm.Copy()}:null;
+        e.Record(e.Pomodoro==null?"开始计时":"开始番茄钟   专注 "+Rhythm.Focus+" 分钟 · 短休息 "+Rhythm.Short+" 分钟 · 每 "+Rhythm.Rounds+" 轮长休息 "+Rhythm.Long+" 分钟",now);
         return true;
     }
     public bool CompleteDue(DateTime now){
         long utc=now.ToUniversalTime().Ticks;
         bool changed=false;
         foreach(var e in Items){
-            if(e.Running==0||utc<e.DeadlineUtc())continue;
+            if(e.Running==0||e.TimerMode!=AutoFinish||utc<e.DeadlineUtc())continue;
             SetStatus(e,2,now);
             changed=true;
         }
         return changed;
     }
+    static string SessionLength(long seconds){
+        if(seconds<60)return seconds+" 秒";
+        return (seconds/60)+" 分钟"+(seconds%60==0?"":" "+(seconds%60)+" 秒");
+    }
     public void SetStatus(Entry e,int state,DateTime now){
         if(state==1&&!CanActivate(e))return;
         if(e.Running!=0){
             if(state!=2)return;
+            var summary="";
+            if(e.Pomodoro!=null){
+                long focused=e.Elapsed(now);
+                summary="   专注 "+SessionLength(focused)+"，休息 "+SessionLength(e.WallSeconds(now)-focused);
+            }
             e.FinishTimer(now);
-            e.Record("计时结束   "+e.StartedAt.Replace("T"," ")+" 至 "+e.DoneAt.Replace("T"," "),DateTime.ParseExact(e.DoneAt,"s",System.Globalization.CultureInfo.InvariantCulture));
+            e.Record("计时结束   "+e.StartedAt.Replace("T"," ")+" 至 "+e.DoneAt.Replace("T"," ")+summary,DateTime.ParseExact(e.DoneAt,"s",System.Globalization.CultureInfo.InvariantCulture));
         }
         else if(e.Status!=state){
             if(state!=2){
@@ -159,19 +219,22 @@ public class Book {
             }else e.DoneAt=now.ToString("s");
             e.Record(new[]{"未开始","进行中","已完成","已取消"}[state],now);
         }
+        if(state>=2)e.SnoozeUtc=0;
+        if(state==3)e.FocusDay=null;
         e.Status=state;
     }
     public bool NeedsSettlement(Entry e,int minutes,DateTime now){
-        return e.Running!=0&&minutes>0&&(e.Logged+e.Elapsed(now))>=minutes*60L;
+        return e.Running!=0&&e.TimerMode==AutoFinish&&minutes>0&&(e.Logged+e.Elapsed(now))>=minutes*60L;
     }
     public void ChangeEstimate(Entry e,int minutes,DateTime now){
         // Always settle against the original deadline before assigning a shorter budget.
-        if(e.Running!=0&&(now.ToUniversalTime().Ticks>=e.DeadlineUtc()||NeedsSettlement(e,minutes,now)))
+        if(e.Running!=0&&e.TimerMode==AutoFinish&&(now.ToUniversalTime().Ticks>=e.DeadlineUtc()||NeedsSettlement(e,minutes,now)))
             SetStatus(e,2,now);
+        if(minutes!=e.Estimate)e.ExtraSeconds=0;
         e.Estimate=minutes;
     }
     public void Repeat(Entry e,int rule,DateTime until){
-        if(rule==0)return;
+        if(rule==0||e.Inbox||e.ParentId!=null)return;
         e.Series=Guid.NewGuid().ToString("N");
         var start=Date(e.Day);
         for(int i=1;;i++){
@@ -191,7 +254,7 @@ public class Report {
     public Report(Book b,DateTime from,DateTime to,string cat,DateTime now){
         var all=b.Items.Where(x=>cat==null||x.Cat==cat).ToList();
         for(var d=from.Date;d<=to.Date;d=d.AddDays(1))Daily[Book.Key(d)]=new Dictionary<string,long>();
-        Plans=all.Where(t=>Daily.ContainsKey(t.Day)&&t.Status!=3).ToList();
+        Plans=all.Where(t=>!t.Inbox&&Daily.ContainsKey(t.Day)&&t.Status!=3).ToList();
         Planned=Plans.Sum(t=>t.Estimate);Done=Plans.Count(t=>t.Status==2);Count=Plans.Count;
         foreach(var t in all)foreach(var p in t.Snapshot(now).Seconds){
             Dictionary<string,long> day;

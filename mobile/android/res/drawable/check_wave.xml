@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="54" android:viewportHeight="54">
+    <!-- The desktop check and wave from src/UI.cs, inside adaptive icon safe bounds. -->
+    <path android:pathData="M19,23 L25,29 35,18"
+        android:strokeWidth="3.5" android:strokeColor="#FFFFFF" android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path android:pathData="M0,38 Q10,29 26,34 Q39,39 54,31 L54,35 Q39,43 26,38 Q10,33 0,42Z"
+        android:fillColor="#A1E9CE" />
+</vector>

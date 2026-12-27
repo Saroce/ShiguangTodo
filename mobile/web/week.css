@@ -1,0 +1,22 @@
+.wk-board { min-width:0 }
+.sg-week { box-shadow:var(--shadow); overscroll-behavior-y:auto; scrollbar-width:thin }
+.sg-week .times { height:1508px; border-right:1px solid var(--line) }
+.sg-week .times header { grid-template-rows:38px 30px }
+.sg-week .times header small, .sg-week [data-act=wk-all] { color:var(--muted); font-size:12px }
+.sg-week .times header button { color:var(--accent); font-size:13px; font-weight:650; height:100% }
+.sg-week .times header button[aria-pressed=true] { background:var(--soft) }
+.sg-week section { min-width:96px; height:1508px }
+.sg-week section header { grid-template-columns:minmax(0,1fr); grid-template-rows:38px 30px }
+.sg-week section header button { height:100% }
+.sg-week [data-act=wk-all] { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; padding:3px 5px; border-top:1px dotted var(--line) }
+.sg-week .wk-selected header, .sg-week .wk-today header { color:var(--accent); background:var(--soft) }
+.sg-week .wk-selected [data-act=wk-day] { box-shadow:inset 0 3px var(--accent) }
+.sg-week .wk-today .sg-daycol { background-color:#36bca608 }
+.sg-week .sg-daycol { font-variant-numeric:tabular-nums }
+.sg-week .sg-slot { position:absolute; display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; padding:4px 3px; box-shadow:inset -1px -1px var(--paper); color:var(--ink) }
+.sg-week .sg-slot b { overflow:hidden; min-height:15px; font-weight:580; overflow-wrap:anywhere }
+.sg-week .sg-slot small { font-size:10px; color:var(--muted); white-space:nowrap; flex:none }
+.sg-week .wk-done { background:var(--tint); color:var(--muted) }
+.sg-week .wk-target { outline:2px solid var(--accent); outline-offset:-2px }
+.sg-week .sg-now:before { content:""; width:7px; height:7px; border-radius:50%; position:absolute; top:-2.5px; left:0; background:var(--red) }
+.wk-hint { margin-top:8px; text-align:center; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }

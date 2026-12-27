@@ -274,6 +274,16 @@ partial class App {
         Assert(true,"live statistics and settings");
         CheckDialogs();
         CheckFeatureDialogs();
+        FocusReminderDialogChecks();
+        HotkeyDialogChecks();
+        SubtaskDialogChecks();
+        SmartDialogChecks();
+        InboxDialogChecks();
+        EstimateDialogChecks();
+        HabitDialogChecks();
+        PomodoroDialogChecks();
+        MiniFocusSmoke();
+        DayInputSmoke();
         Quit();
     }
     void WithDialog(Action<Window> inspect){
@@ -589,6 +599,8 @@ partial class App {
         CheckOvernightCountdown();
         CheckExclusiveTask();
         DatabaseTests();
+        MobileCodecTests();
+        MobileSyncTests();
         CheckInsights();
         var side=new Rect(-1600,-200,1600,860);
         var testPlace=new Place{X=-1700,Y=640,W=430,H=365};
@@ -641,8 +653,20 @@ partial class App {
         db.Dispose();db=new Database(root);Assert(db.Load().Items[0].Logged==540,"reopen SQLite");
         data=Book.New();selected=new DateTime(2026,12,23);var monday=Book.Monday(selected);
         Assert(data.Items.Count==0&&data.Categories.Select(x=>x.Name).SequenceEqual(new[]{"工作","学习","生活"}),"new profile has three categories and no tasks");
-        main=new Window();CheckWeekHours();CheckRunningWeek();CheckWeekEnhancements();CheckOverdueSearch();
+        main=new Window();CheckWeekHours();CheckRunningWeek();CheckWeekEnhancements();CalendarLayoutChecks();CheckOverdueSearch();
         CheckTaskFeatures();
+        FilterChecks();
+        OvertimeChecks();
+        HotkeyChecks();
+        FocusReminderChecks();
+        QuickInputChecks();
+        SubtaskChecks();
+        SmartChecks();
+        InboxChecks();
+        EstimateChecks();
+        HabitChecks();
+        PomodoroChecks();
+        MiniFocusTests();
         // 仅供界面截图使用。按分类名添加，避免调整分类顺序后任务错位。
         Action<int,int,int,string,string> plan=(day,hour,minutes,category,title)=>{
             var date=monday.AddDays(day);
@@ -691,8 +715,29 @@ partial class App {
             PaintMain();var ui=(FrameworkElement)main.Content;main.Content=null;Shot(ui,name,1240,860);
         }
         page=2;period=3;PaintMain();var custom=(FrameworkElement)main.Content;main.Content=null;Shot(custom,"custom-range-dark",1130,754);
+        CheckStatisticsLayout();
         Assert(true,"WPF rendered 12 views");
         PreviewCountdown();
+    }
+    void CheckStatisticsLayout(){
+        var oldFrom=from;var oldUntil=until;var oldFilter=filter;var oldPeriod=period;var oldDark=data.Dark;
+        try{
+            from=Book.Monday(selected);until=from.AddDays(6);
+            foreach(bool compact in new[]{false,true}){
+                data.Dark=compact;filter=compact?data.Categories[0].Id:null;
+                var positions=new List<double[]>();
+                foreach(int mode in new[]{0,1,2,3}){
+                    period=mode;PaintMain();var ui=(FrameworkElement)main.Content;main.Content=null;
+                    Shot(ui,"stats-range-"+(compact?"compact-":"")+mode,compact?900:1226,compact?650:782);
+                    var labels=ChildrenOf<TextBlock>(ui).ToList();
+                    positions.Add(new[]{"导出 CSV","实际投入","概览","每日投入","目标进度"}.Select(label=>
+                        labels.Single(t=>t.Text==label).TranslatePoint(new Point(),ui).Y).ToArray());
+                }
+                Assert(positions.All(p=>p.SequenceEqual(positions[0])),
+                    "statistics controls, cards and charts stay aligned across all ranges (compact="+compact+"): "+
+                    string.Join(" / ",positions.Select(p=>string.Join(",",p))));
+            }
+        }finally{from=oldFrom;until=oldUntil;filter=oldFilter;period=oldPeriod;data.Dark=oldDark;ApplyTheme();}
     }
     void PreviewCountdown(){
         data=Book.New();selected=DateTime.Today;

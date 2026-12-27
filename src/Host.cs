@@ -58,7 +58,10 @@ partial class App {
                 try{var log=app.testing?root:home;Directory.CreateDirectory(log);File.WriteAllText(Path.Combine(log,"error.log"),ex.ToString());}catch(IOException){}catch(UnauthorizedAccessException){}
                 if(!app.testing)MessageBox.Show("无法运行拾光 Todo\n"+ex.Message+"\n"+root,"拾光 Todo");
                 return 1;
-            }finally{if(app.tray!=null)app.tray.Dispose();if(app.db!=null)app.db.Dispose();}
+            }finally{
+                app.mobileService.Dispose();
+                if(app.tray!=null)app.tray.Dispose();if(app.db!=null)app.db.Dispose();
+            }
         }
     }
     void Initialize(){
@@ -89,6 +92,7 @@ partial class App {
                 Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(RefreshScreen));
             return IntPtr.Zero;
         });
+        InitHotkey(source);
         saveTimer.Interval=TimeSpan.FromMilliseconds(500);saveTimer.Tick+=delegate{saveTimer.Stop();Save(true);};
         PreparePair();
         AddWidget("calendar");AddWidget("todo");
@@ -105,6 +109,7 @@ partial class App {
             }
         };
         Save();
+        InitMobileSync();
     }
     void Quit(){
         if(dialog!=null){dialog.Activate();return;}
@@ -119,24 +124,37 @@ partial class App {
     void TickTimers(DateTime now){
         var running=data.Items.FirstOrDefault(e=>e.Running!=0);
         if(running!=null&&data.CompleteDue(now)){
-            ClearUndo();Changed();FinishNotice(running);
+            ClearUndo();Changed();RefreshDailyDialogs();FinishNotice(running);
         }
         else if(clockTick!=null)clockTick(now);
+        CheckOvertime(running,now);
+        CheckPomodoroPhase(running,now);
+        RefreshMiniFocus(now);
+    }
+    void RefreshDailyDialogs(){
+        if(refreshFocus!=null)refreshFocus();
+        if(refreshReminders!=null)refreshReminders();
+        if(refreshSubtasks!=null)refreshSubtasks();
+        if(refreshCapture!=null)refreshCapture();
+        if(refreshHabitHistory!=null)refreshHabitHistory();
     }
     void Refresh(){RefreshAffected(null);}
     void RefreshAffected(EditFrame edit){
         ApplyTheme();
         var changed=edit==null?null:edit.Before.Concat(data.Items.Where(t=>edit.Ids.Contains(t.Id))).ToList();
-        bool all=changed==null||lastRenderDay!=selected||changed.Any(t=>t.Status==1);
+        bool all=changed==null||lastRenderDay!=selected||changed.Any(t=>t.Status==1||t.ParentId!=null);
         lastRenderDay=selected;
         data.Render(()=>{
             foreach(var pair in widgets.ToArray()){
                 if(!pair.Value.IsVisible)continue;
-                var cat=pair.Key=="todo"?deskFilter:pair.Key;
-                if(!all&&pair.Key!="calendar"&&!changed.Any(t=>t.Day==Book.Key(selected)&&(cat==null||cat==t.Cat)))continue;
+                // The main note also shows hidden tasks and today's cross-date focus count.
+                if(!all&&pair.Key!="calendar"&&!changed.Any(t=>pair.Key=="todo"?
+                    t.Day==Book.Key(selected)||t.FocusDay==Book.Key(DateTime.Today):
+                    t.Day==Book.Key(selected)&&pair.Key==t.Cat))continue;
                 PaintWidget(pair.Key,pair.Value);
             }
             if(main!=null&&main.IsVisible)PaintMain();
+            RefreshMiniFocus();
         });
     }
     DateTime lastRenderDay;
@@ -149,26 +167,21 @@ partial class App {
         var now=DateTime.Now;
         TickTimers(now);
         if(lastDay!=now.Date){
-            if(selected==lastDay)selected=now.Date;lastDay=now.Date;PurgeExpired(now);Refresh();Save();
+            if(selected==lastDay)selected=now.Date;lastDay=now.Date;PurgeExpired(now);Refresh();RefreshDailyDialogs();Save();
         }
-        if(now>=nextReminderCheck){
+        if(now>=nextReminderCheck||nextReminderCheck>now.AddSeconds(10)){
             nextReminderCheck=now.AddSeconds(10);
-            var due=data.Items.Where(e=>e.Status<2&&!e.Notified&&e.Remind>=0&&e.Start>=0&&
-                Book.Date(e.Day).AddMinutes(e.Start-e.Remind)<=now && Book.Date(e.Day).AddMinutes(e.Start+Math.Max(e.Estimate,15))>=now).ToList();
-            if(due.Count>0){
-                reminderIds=due.Select(e=>e.Id).ToArray();
-                tray.ShowBalloonTip(10000,"拾光 · 计划提醒",string.Join("\n",due.Select(e=>HM(e.Start)+"  "+e.Title)),Forms.ToolTipIcon.Info);
-                foreach(var e in due)e.Notified=true;Save();
-            }
+            CheckReminders(now);
             if(now.Hour!=lastMinute.Hour||now.Minute!=lastMinute.Minute){
                 lastMinute=now;
                 if(main.IsVisible&&dialog==null&&Mouse.Captured==null){
                     if(page==2)RefreshStatistics();
-                    if(page==1&&view==1&&data.Items.Any(e=>e.Running!=0&&e.Estimate==0))PaintMain();
+                    if(page==1&&view==1&&data.Items.Any(e=>e.Running!=0&&(e.Estimate==0||e.InOvertime(now))))PaintMain();
                     if(main.IsActive)MaybeCarry();
                 }
             }
         }
+        MobileSyncTick();
     }
     void SelectDay(DateTime d){selected=d.Date;Refresh();}
     void CenterOnPrimary(){
@@ -232,6 +245,7 @@ partial class App {
             else continue;
             if(!p.Hidden&&widgets[k].IsVisible)Native.PlaceWithoutActivation(widgets[k],p);
         }
+        FitMiniFocusScreen();
         Save(true);
     }
     void Reveal(){ShowPair(false);}
@@ -267,11 +281,13 @@ partial class App {
         if(k!="calendar"&&k!="todo"){x=Math.Min(a.Right-w-10,a.Left+30+24*data.Pins.IndexOf(k));y+=40;}
         return new Place{X=Math.Max(a.Left,x),Y=y,W=w,H=Math.Max(k=="calendar"?365:320,h),Mode=2};
     }
-    void AddWidget(string k){
+    void AddWidget(string k,bool keepDisplay=false){
         if(widgets.ContainsKey(k))return;
         if(!data.Windows.ContainsKey(k))data.Windows[k]=DefaultPlace(k);
         var p=data.Windows[k];
-        if(!SystemParameters.WorkArea.Contains(new Rect(p.X,p.Y,p.W,p.H)))ResetBounds(k);
+        bool visible=keepDisplay?FitsScreen(p,Forms.Screen.AllScreens.Select(WidgetArea).ToArray()):
+            SystemParameters.WorkArea.Contains(new Rect(p.X,p.Y,p.W,p.H));
+        if(!visible)ResetBounds(k);
         var w=new Window{Title=k=="calendar"?"拾光 · 月历":k=="todo"?"拾光 · 便签":data.Cat(k).Name+" · 拾光",
             WindowStyle=WindowStyle.None,AllowsTransparency=true,ShowInTaskbar=false,Background=Brushes.Transparent,
             ResizeMode=ResizeMode.NoResize,MinWidth=360,MinHeight=k=="calendar"?365:320,Width=p.W,Height=p.H,Left=p.X,Top=p.Y};

@@ -8,13 +8,14 @@ using Microsoft.Win32;
 namespace Shiguang {
 partial class App {
     static string BackupDescription(Book b){
-        var ordered=b.Items.OrderBy(e=>e.Day,StringComparer.Ordinal).ToList();
+        var ordered=b.Items.Where(e=>!e.Inbox).OrderBy(e=>e.Day,StringComparer.Ordinal).ToList();
         var range=ordered.Count==0?"没有已安排的任务":ordered.First().Day+" 至 "+ordered.Last().Day;
         var active=b.ActiveTask();
         return range+"\n"+b.Items.Count+" 项任务，已完成 "+b.Items.Count(e=>e.Status==2)+" 项，累计 "+
             SpanText(b.Items.Sum(e=>e.Logged))+"（已结算）\n"+b.Categories.Count+" 个分类，"+
-            b.Templates.Count+" 个模板，回收站 "+b.Trash.Count+" 项"+
-            (active==null?"":"\n进行中「"+active.Title+"」"+(active.Running==0?"":"，将按原开始时间继续结算。"));
+            b.Templates.Count+" 个模板，回收站 "+b.Trash.Count+" 项\n收件箱 "+b.Items.Count(e=>e.Inbox)+" 项，智能清单 "+b.SmartLists.Count+" 个"+
+            "\n习惯 "+b.Habits.Count+" 项，打卡 "+b.Habits.Sum(h=>h.Days.Count)+" 次"+
+            (active==null?"":"\n进行中「"+active.Title+"」"+(active.Running==0?"":active.Pomodoro==null?"，将按原开始时间继续结算。":"，将按原番茄钟节奏继续结算。"));
     }
     void BackupManager(){
         var w=Form("备份与恢复",574);

@@ -82,7 +82,7 @@ partial class Database {
     }
     static bool OurDailyFile(string path,string day){
         using(var copy=new Database(path,true)){
-            return copy.Run("PRAGMA user_version")=="2"&&
+            return copy.Run("PRAGMA user_version")==Version.ToString(CultureInfo.InvariantCulture)&&
                 copy.Run("SELECT 1 FROM sqlite_master WHERE type='table' AND name='backup_day'")=="1"&&
                 copy.Run("SELECT day FROM backup_day WHERE id=1")==day;
         }
@@ -130,11 +130,14 @@ partial class Database {
     static readonly int[] reminders={-1,0,5,10,15,30,60};
     static void ValidateBook(Book b){
         if(b==null||b.Categories==null||b.Categories.Count==0||b.Windows==null||b.Pins==null||
-           b.BackupDays<0||b.BackupDays>3650||
+           b.BackupDays<0||b.BackupDays>3650||b.TimerMode<0||b.TimerMode>2||
            b.Categories.Any(c=>c==null||String.IsNullOrWhiteSpace(c.Id)||c.Id=="todo"||c.Id=="calendar"||
                String.IsNullOrWhiteSpace(c.Name)||c.Goal<0||!Regex.IsMatch(c.Color??"",@"\A#[0-9a-fA-F]{6}\z")))
             throw new IOException("数据库中的分类或设置不完整。");
         var categories=new HashSet<string>(b.Categories.Select(c=>c.Id));
+        if(!SmartList.ValidLists(b))throw new IOException("数据库中的智能清单无效。");
+        if(!Habit.ValidList(b.Habits))throw new IOException("数据库中的习惯或打卡记录无效。");
+        if(b.Rhythm==null||!b.Rhythm.Valid())throw new IOException("数据库中的番茄钟设置无效。");
         if(categories.Count!=b.Categories.Count||b.Pins.Any(id=>!categories.Contains(id))||b.Pins.Distinct().Count()!=b.Pins.Count)
             throw new IOException("数据库中的分类或固定便签引用无效。");
         if(Double.IsNaN(b.Glass)||b.Glass<0||b.Glass>1||b.Windows.Values.Any(w=>w==null||
@@ -149,6 +152,13 @@ partial class Database {
                    t.History==null||t.History.Any(x=>x==null)||t.Seconds==null||!categories.Contains(t.Cat)||
                    t.Status<0||t.Status>3||t.Start< -1||t.Start>=1440||t.Estimate<0||t.Estimate>1440||
                    t.Priority<0||t.Priority>1||Array.IndexOf(reminders,t.Remind)<0||
+                   (t.DueDay!=null&&!ValidDate(t.DueDay))||!TagRules.Valid(t.Tags)||
+                   t.Steps==null||t.Steps.Count>200||t.Steps.Any(s=>s==null||String.IsNullOrWhiteSpace(s.Title)||s.Title.Length>120)||
+                   (t.Inbox&&(t.Start!=-1||t.Remind!=-1||t.Series!=null))||(group==b.Templates&&t.ParentId!=null)||
+                   (t.FocusDay!=null&&!ValidDate(t.FocusDay))||t.SnoozeUtc<0||t.SnoozeUtc>DateTime.MaxValue.Ticks||
+                   t.LastReminderUtc<0||t.LastReminderUtc>DateTime.MaxValue.Ticks||
+                   t.TimerMode<0||t.TimerMode>2||t.ExtraSeconds<0||t.ExtraSeconds>Book.MaxExtraSeconds||
+                   (t.Pomodoro!=null&&(t.Running==0||!t.Pomodoro.Valid()))||
                    !ValidDate(t.Day)||(t.Original!=null&&!ValidDate(t.Original)))
                     throw new IOException("数据库中的任务、模板或回收站记录无效。");
                 if(group==b.Trash ? !ValidDate(t.DeletedAt,"s") : t.DeletedAt!=null)
@@ -164,6 +174,10 @@ partial class Database {
                 }
             }
         }
+        // A parent can be in the recycle bin, but cannot be a template or another child.
+        var parents=new HashSet<string>(b.Items.Concat(b.Trash).Where(t=>t.ParentId==null).Select(t=>t.Id));
+        if(b.Items.Concat(b.Trash).Any(t=>t.ParentId!=null&&!parents.Contains(t.ParentId)))
+            throw new IOException("数据库中的子任务关联无效。");
     }
     public string Restore(Book current,Book restored){
         ValidateBook(current);

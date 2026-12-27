@@ -1,0 +1,102 @@
+/* Mobile task sheets and list view */
+.tk-form, .tk-list, .tk-results {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+}
+.tk-pair {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+}
+.tk-sheet .tk-inbox .tk-planned {display:none}
+.tk-field {display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.tk-field > span, .tk-muted {color:var(--muted);font-size:13px}
+.tk-optional {display:flex;justify-content:space-between;align-items:center}
+.tk-clear {color:var(--accent);font-size:12px;min-height:32px;margin-block:-7px;padding:0 4px}
+.tk-sheet input, .tk-sheet select {padding:10px 9px;font-size:14px;scroll-margin-block:8px 84px}
+.tk-sheet input[type=checkbox] {padding:0}
+.tk-sheet input[type=date], .tk-sheet input[type=time] {padding-inline:6px;-webkit-appearance:none}
+.tk-sheet input::-webkit-date-and-time-value {text-align:left}
+.tk-sheet [name=Title] {font-size:17px;font-weight:600;background:transparent;border:0;padding:5px 0;border-bottom:1px solid var(--line);border-radius:0}
+.tk-row, .tk-check, .tk-rule, .tk-controls, .tk-footer, .tk-summary > div, .tk-step, .tk-section-head, .tk-search,
+.tk-search label, .tk-filter, .tk-capture, .tk-top, .tk-tags {display:flex;align-items:center;gap:9px}
+.tk-row > *, .tk-pair > *, .tk-check > *, .tk-top h2 {min-width:0}
+.tk-row > .btn {flex-shrink:0}
+.tk-check {font-size:14px;min-height:41px}
+.tk-check input[data-tk-step]:checked + span {text-decoration:line-through;color:var(--muted)}
+#tk-picks .tk-check input:checked + span {color:var(--accent)}
+.tk-rule {gap:25px}
+.tk-rule, .tk-chips {margin-block:-5px}
+.tk-chips .chip {font-weight:400}
+.tk-link {display:inline-flex;justify-content:center;align-items:center;min-height:40px;font-size:14px;font-weight:550;color:var(--accent);gap:3px;padding:0 3px}
+.tk-link.danger {color:var(--red)}
+#tk-parse, #tk-estimate {margin-block:-5px}
+#tk-parse button, #tk-estimate button {background:var(--soft);padding:4px 11px;border-radius:12px;font-size:13px;text-align:left}
+.tk-details {border-top:1px solid var(--line)}
+.tk-details summary {
+  list-style:none;display:flex;align-items:center;min-height:42px;font-weight:550;font-size:14px;cursor:pointer;
+}
+.tk-details summary::-webkit-details-marker {display:none}
+.tk-details summary::after {
+  content:'';width:8px;height:8px;border-style:solid;border-color:var(--muted);border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg);margin-left:auto;margin-right:6px;
+}
+.tk-details[open] summary::after {transform:rotate(225deg)}
+.tk-step {margin-bottom:7px}
+.tk-step input[type=text] {flex:1}
+.tk-step input:checked + input {text-decoration:line-through;color:var(--muted)}
+.tk-x {color:var(--muted);width:38px;height:42px;flex:none}
+.tk-footer {
+  position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom));
+  background:var(--paper);border-top:1px solid var(--line);padding:10px 0 calc(12px + env(safe-area-inset-bottom));
+  margin-bottom:calc(-18px - env(safe-area-inset-bottom));z-index:2;
+}
+.tk-footer .primary {flex:1;min-height:44px}
+.tk-top {align-items:flex-start;justify-content:space-between;margin-bottom:5px}
+.tk-star {color:var(--muted);font-size:11px;display:flex;align-items:center;flex-direction:column;gap:3px;flex:none}
+.tk-star.is-set {color:var(--orange)}
+.tk-star.is-set svg {fill:currentColor}
+.tk-summary {padding:14px 0;display:grid;gap:7px;font-size:14px}
+.tk-summary svg {color:var(--muted)}
+.tk-controls > button {flex:1;min-height:44px}
+.tk-section {margin-top:14px;border-top:1px solid var(--line);padding-block:9px;font-size:14px}
+.tk-section-head, .tk-filter {justify-content:space-between}
+.tk-title {flex:1;display:block;text-align:left;padding:10px 0;font-size:15px;width:100%}
+.tk-title .tk-muted {margin-top:3px}
+.tk-separate + .tk-separate {border-top:1px solid var(--line)}
+.tk-timer {background:var(--soft);border-radius:19px;text-align:center;padding:14px;font-variant-numeric:tabular-nums}
+.tk-clock {color:var(--accent);font-size:20px;font-weight:650;letter-spacing:.3px}
+.tk-current {margin-top:3px}
+.tk-timer .tk-controls {margin-top:11px}
+.tk-timer .btn {background:var(--paper)}
+.tk-note {white-space:pre-wrap;line-height:1.65;margin:12px 0;font-size:14px}
+.tk-tags {margin-top:10px;flex-wrap:wrap;gap:6px}
+.tk-tags .chip, .tk-chips .chip {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.tk-log {margin:8px 0;letter-spacing:.15px;font-size:13px;color:var(--muted)}
+#tk-detail .tk-footer {margin-top:12px}
+#tk-picks .tk-check {padding:9px 0}
+.tk-wide {width:100%;margin-top:12px}
+.tk-list h1 {margin:0}
+.tk-list > .chips {margin:3px 0}
+.tk-list > .chips .chip.active {background:var(--accent);color:var(--paper)}
+.tk-search label {flex:1;min-width:0;background:var(--paper);box-shadow:var(--shadow);border-radius:14px;color:var(--muted);padding:0 12px}
+.tk-search input, .tk-capture input {flex:1;border:0;font-size:14px;color:var(--ink);background:var(--paper)}
+.tk-search input {padding-inline:0}
+.tk-search .btn {min-height:44px}
+.tk-filter {margin-block:-5px}
+.tk-filter .tk-link {flex:none}
+.tk-results {gap:9px}
+.tk-day {font-size:13px;color:var(--muted);font-weight:600;margin-top:10px}
+.tk-day:first-child {margin-top:3px}
+.tk-library .tk-muted {margin:5px 0 8px}
+.tk-library .tk-link {margin-left:auto}
+.tk-library {margin-top:8px}
+@media (max-width:360px) {
+  .tk-row, .tk-footer, .tk-controls {gap:6px}
+  .tk-sheet .btn, .tk-sheet .primary, .tk-library .btn {padding-inline:10px;font-size:13px}
+  .tk-list .chip {padding-inline:10px}
+  .tk-pair {gap:7px}
+  .tk-sheet input, .tk-sheet select {font-size:13px}
+  .tk-sheet .tk-field > span {font-size:12px}
+}

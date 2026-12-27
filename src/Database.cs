@@ -11,7 +11,9 @@ namespace Shiguang {
 // baseline: the editor mutates entries and their dictionaries in place.
 partial class Database : IDisposable {
     const string Dll="winsqlite3.dll";
-    const int Version=2;
+    // Keep the v2 tables. Older readers cannot account for breaks in an active
+    // Pomodoro timer and would silently drop habit history on a settings write.
+    const int Version=4;
     [DllImport(Dll,CharSet=CharSet.Unicode)] static extern int sqlite3_open16(string name,out IntPtr db);
     [DllImport(Dll)] static extern int sqlite3_open_v2(byte[] name,out IntPtr db,int flags,IntPtr vfs);
     [DllImport(Dll)] static extern int sqlite3_close(IntPtr db);
@@ -84,7 +86,7 @@ partial class Database : IDisposable {
         int version=int.Parse(Run("PRAGMA user_version"));
         if(version<0||version>Version)throw new IOException("数据库版本不受支持，请使用新版拾光 Todo。");
         var rows=new[]{new Dictionary<string,Row>(),new Dictionary<string,Row>(),new Dictionary<string,Row>()};
-        if(version<Version){
+        if(version<2){
             bool empty=Run("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")=="0";
             string json=empty?null:Run("SELECT data FROM state WHERE id=1");
             if(json==null&&(!newFile||!empty))
@@ -118,13 +120,13 @@ partial class Database : IDisposable {
                 var e=codec.Deserialize<Entry>(Text(stmt,3));
                 if(bucket<0||bucket>=groups.Length||position<=0||position>long.MaxValue-1024||
                    e==null||String.IsNullOrEmpty(e.Id)||e.Id!=Text(stmt,1)||
-                   e.Seconds==null||e.History==null)
+                   e.Seconds==null||e.History==null||e.Tags==null||e.Steps==null||e.Steps.Any(s=>s==null))
                     throw new IOException("任务索引与内容不一致。");
                 groups[bucket].Add(e);rows[bucket].Add(e.Id,new Row(position,e));
             }
         }finally{sqlite3_finalize(stmt);}
         ValidateBook(b);
-        saved=rows;savedSettings=settings;legacy=false;
+        saved=rows;savedSettings=settings;legacy=version<Version;
         return b;
     }
     // Compare model fields without serializing unchanged tasks. DatabaseTests
@@ -134,9 +136,15 @@ partial class Database : IDisposable {
            a.Note!=b.Note||a.Series!=b.Series||a.StartedAt!=b.StartedAt||a.DoneAt!=b.DoneAt||
            a.Start!=b.Start||a.Estimate!=b.Estimate||a.Status!=b.Status||a.Priority!=b.Priority||
            a.Remind!=b.Remind||a.Notified!=b.Notified||a.Running!=b.Running||a.Order!=b.Order||
+           a.FocusDay!=b.FocusDay||a.SnoozeUtc!=b.SnoozeUtc||a.LastReminderUtc!=b.LastReminderUtc||
+           a.Inbox!=b.Inbox||a.DueDay!=b.DueDay||a.ParentId!=b.ParentId||
+           a.Steps.Count!=b.Steps.Count||!a.Tags.SequenceEqual(b.Tags)||
+           a.TimerMode!=b.TimerMode||a.ExtraSeconds!=b.ExtraSeconds||!PomodoroRun.Same(a.Pomodoro,b.Pomodoro)||
            a.Customized!=b.Customized||a.DeleteGroup!=b.DeleteGroup||a.DeletedAt!=b.DeletedAt||
            a.History.Count!=b.History.Count||a.Seconds.Count!=b.Seconds.Count)return false;
         for(int i=0;i<a.History.Count;i++)if(a.History[i]!=b.History[i])return false;
+        for(int i=0;i<a.Steps.Count;i++)
+            if(a.Steps[i].Title!=b.Steps[i].Title||a.Steps[i].Done!=b.Steps[i].Done)return false;
         long seconds;
         foreach(var pair in a.Seconds)if(!b.Seconds.TryGetValue(pair.Key,out seconds)||pair.Value!=seconds)return false;
         return true;
@@ -169,7 +177,7 @@ partial class Database : IDisposable {
             foreach(var id in saved[i].Keys)if(!next[i].ContainsKey(id))
                 removed.Add(new KeyValuePair<int,string>(i,id));
         }
-        if(settings==savedSettings&&dirty.Count==0&&removed.Count==0)return;
+        if(!legacy&&settings==savedSettings&&dirty.Count==0&&removed.Count==0)return;
         if(legacy&&!upgradeBackedUp){CreateSafetyBackup("upgrade");upgradeBackedUp=true;}
         Transaction(delegate{
             if(savedSettings==null){
@@ -177,8 +185,8 @@ partial class Database : IDisposable {
                 Run("DROP TABLE IF EXISTS state");
                 Run("CREATE TABLE state(id INTEGER PRIMARY KEY, settings TEXT NOT NULL)");
                 Run("CREATE TABLE entries(bucket INTEGER NOT NULL,id TEXT NOT NULL,position INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(bucket,id))");
-                Run("PRAGMA user_version=2");
             }
+            if(legacy||savedSettings==null)Run("PRAGMA user_version="+Version);
             if(settings!=savedSettings)WriteSettings(settings);
             foreach(var p in removed)Run("DELETE FROM entries WHERE bucket=? AND id=?",p.Key,p.Value);
             foreach(var p in dirty){
@@ -194,7 +202,7 @@ partial class Database : IDisposable {
         DailyBackup(b.BackupDays);
     }
     public void SavePreferences(Book b){
-        if(savedSettings==null){Save(b);return;}
+        if(legacy||savedSettings==null){Save(b);return;}
         var prefs=codec.Deserialize<Book>(savedSettings);
         prefs.Windows=b.Windows;prefs.Glass=b.Glass;
         string value=codec.Serialize(prefs);

@@ -1,0 +1,7 @@
+*.pem
+*.key
+*.pfx
+*.crt
+*.db*
+data/
+connect.json

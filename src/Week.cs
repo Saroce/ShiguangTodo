@@ -16,7 +16,8 @@ partial class App {
     static int WeekDuration(Entry e){
         if(e.Running!=0){
             // Use the whole current run, including elapsed time, even after a restart.
-            long seconds=e.Estimate>0?(e.DeadlineUtc()-e.Running)/TimeSpan.TicksPerSecond:e.Elapsed(DateTime.Now);
+            long seconds=e.WallSeconds(DateTime.Now);
+            if(e.Estimate>0)seconds=Math.Max(seconds,(e.DeadlineUtc()-e.Running)/TimeSpan.TicksPerSecond);
             return (int)Math.Ceiling(seconds/60.0);
         }
         DateTime start,end;
@@ -25,6 +26,7 @@ partial class App {
     static string WeekTime(Entry e){
         if(e.Running==0)return TaskTime(e);
         var start=TimerStart(e);
+        if(e.InOvertime(DateTime.Now))return start.ToString("HH:mm")+" 起 · 超时";
         var deadline=TimerDeadline(e);
         return start.ToString("HH:mm")+(deadline.HasValue?" – "+EndTime(start,deadline.Value):" 开始");
     }
@@ -48,12 +50,12 @@ partial class App {
         var limit=monday.AddDays(7);
         string previous=Book.Key(monday.AddDays(-1)),first=Book.Key(monday),after=Book.Key(limit);
         foreach(var task in book.Items){
-            if(task.Status==3||(category!=null&&task.Cat!=category))continue;
+            if(task.Inbox||task.Status==3||(category!=null&&task.Cat!=category))continue;
             DateTime start,end;
             bool actual=true;
             if(task.Running!=0){
                 start=TimerStart(task);
-                end=TimerDeadline(task)??now;
+                end=task.InOvertime(now)?now:(TimerDeadline(task)??now);
             }else{
                 // The date prefix is sortable, including on completed tasks moved
                 // from another week. Skip parsing out-of-range historical entries.
@@ -104,23 +106,42 @@ partial class App {
         if(group.Count>0)yield return group;
     }
     FrameworkElement WeekGrid(DateTime monday,DateTime now){
-        var slots=WeekSlots(data,filter,monday,now);
-        var untimed=Enumerable.Range(0,7).Select(i=>data.ForDay(monday.AddDays(i),filter)
+        var slots=WeekSlots(data,null,monday,now);
+        var untimed=Enumerable.Range(0,7).Select(i=>data.ForDay(monday.AddDays(i))
             .Where(x=>x.Status!=3&&WeekStart(x)<0).ToList()).ToArray();
+        var hidden=new int[7];
+        var panel=Rows(0,-1);
+        if(filter!=null){
+            // Count rendered dates, including actual runs moved from another week.
+            // Overnight tasks belong to each covered column but only once to the week.
+            var week=new Dictionary<string,Entry>();
+            for(int i=0;i<7;i++){
+                var entries=slots[i].Select(x=>x.Task).Concat(untimed[i]);
+                foreach(var task in entries)week[task.Id]=task;
+                hidden[i]=entries.Where(x=>x.Cat!=filter).Select(x=>x.Id).Distinct().Count();
+                slots[i].RemoveAll(x=>x.Task.Cat!=filter);
+                untimed[i].RemoveAll(x=>x.Cat!=filter);
+            }
+            Add(panel,FilterNotice(filter,"全周",week.Count,week.Values.Count(x=>x.Cat!=filter)));
+        }
         var layout=Rows(0,0,-1);
-        double[] widths={56,-1,-1,-1,-1,-1,-1,-1};
+        double[] widths={46,-1,-1,-1,-1,-1,-1,-1};
         var heads=G(widths);var floating=G(widths);var grid=G(widths);
         var hint=T("15 分钟",11,Sub);
         hint.ToolTip="双击空白处创建任务，拖动可框选时段。\n拖动任务可改期，拖动底边可调整预计时长。";
         hint.HorizontalAlignment=HorizontalAlignment.Center;Add(heads,hint);
         var gestures=new WeekGestures(this,grid,monday);
         var days=untimed.Any(list=>list.Count>0);
-        if(days)Add(floating,T("全天",12,Sub));
+        if(days){
+            var allDay=T("全天",12,Sub);allDay.HorizontalAlignment=HorizontalAlignment.Center;
+            Add(floating,allDay);
+        }
         const double rowHeight=WeekHourHeight;
         double timeY=now.TimeOfDay.TotalHours*rowHeight;
         grid.Height=24*rowHeight;grid.VerticalAlignment=VerticalAlignment.Top;
         for(int hr=0;hr<24;hr++){
-            var t=T(HM(hr*60),12,Sub);t.Margin=Top(hr*rowHeight+1);t.VerticalAlignment=VerticalAlignment.Top;Add(grid,t);
+            var t=T(HM(hr*60),12,Sub);t.Margin=Top(Math.Max(0,hr*rowHeight-8));
+            t.HorizontalAlignment=HorizontalAlignment.Center;t.VerticalAlignment=VerticalAlignment.Top;Add(grid,t);
             for(int i=0;i<7;i++){
                 DateTime d=monday.AddDays(i);
                 var cell=Box(null,d==now.Date?Tint("#6DAFEF","14"):"Transparent");cell.BorderBrush=B(Line);
@@ -131,10 +152,17 @@ partial class App {
         }
         for(int i=0;i<7;i++){
             DateTime day=monday.AddDays(i);bool today=day==now.Date;
-            var badge=Box(T(day.Day.ToString(),18,today?"#FFFFFF":Ink,true),today?Accent:"Transparent",18);
-            badge.Width=badge.Height=34;((TextBlock)badge.Child).HorizontalAlignment=HorizontalAlignment.Center;
-            var wd=T("周"+Week[i],13,today?Blue:Sub);wd.HorizontalAlignment=HorizontalAlignment.Center;
-            Add(heads,Btn(Stack(wd,badge),()=>{selected=day;view=0;Refresh();},"查看当天",today?Pale:"Transparent",1,5),i+1);
+            var badge=Box(T(day.Day.ToString(),16,today?"#FFFFFF":Ink,true),today?Accent:"Transparent",14);
+            badge.Width=badge.Height=27;((TextBlock)badge.Child).HorizontalAlignment=HorizontalAlignment.Center;
+            var wd=T("周"+Week[i],13,today?Blue:Sub);
+            var heading=Stack(Btn(H(wd,Space(4),badge),()=>{selected=day;view=0;Refresh();},"查看当天",today?Pale:"Transparent",1,5));
+            if(hidden[i]>0){
+                var reveal=Btn(T("隐藏 "+hidden[i]+" 项",11,Blue,true),ClearCategoryFilter,
+                    day.ToString("M月d日")+" 有其他分类任务，点击显示全周所有分类",Pale,2,2);
+                reveal.Margin=new Thickness(2,1,2,3);
+                Add(heading,reveal);
+            }
+            Add(heads,heading,i+1);
             if(days){
                 var box=Stack();box.Background=Brushes.Transparent;EnableDrop(box,day);
                 foreach(var e in untimed[i])Add(box,Event(e,false));
@@ -142,18 +170,14 @@ partial class App {
             }
             foreach(var group in WeekGroups(slots[i])){
                 int count=group.Max(s=>s.Lane)+1;
-                if(count>=4){
-                    Add(grid,CrowdedWeekGroup(group),i+1);
-                    continue;
+                int col=i+1;
+                if(count==1)Add(grid,WeekLanes(group,count,gestures,col),col);
+                else{
+                    // Keep space for the colour rail, a short title and a usable resize grip.
+                    const double laneWidth=62;
+                    Add(grid,new CalendarLayout(size=>size.Width>=count*laneWidth?count:0,
+                        n=>n==0?(UIElement)CrowdedWeekGroup(group):WeekLanes(group,n,gestures,col)),col);
                 }
-                var lanes=G(Enumerable.Repeat(-1.0,count).ToArray());
-                foreach(var slot in group){
-                    var card=Event(slot.Task,slot.Height>=44,slot,count>1);
-                    card.Height=slot.Height;card.Margin=Top(slot.Y);card.VerticalAlignment=VerticalAlignment.Top;
-                    Add(lanes,card,slot.Lane);
-                    gestures.AddCard(lanes,slot,card,i+1);
-                }
-                Add(grid,lanes,i+1);
             }
             if(today){
                 var indicator=Box(null,"#F2545F");indicator.Height=1.5;
@@ -170,10 +194,19 @@ partial class App {
         }
         // 24:00 closes the last slot and is never a task start time.
         var endRow=G(widths);
-        var endLabel=T("24:00",12,Sub);endLabel.Margin=new Thickness(0,1,0,4);Add(endRow,endLabel);
+        var endLabel=T("24:00",12,Sub);endLabel.Margin=new Thickness(0,1,0,4);
+        endLabel.HorizontalAlignment=HorizontalAlignment.Center;Add(endRow,endLabel);
         var edge=Add(endRow,new Border{Height=1,Background=B(Line),VerticalAlignment=VerticalAlignment.Top},1);
         Grid.SetColumnSpan(edge,7);
         var scroll=Scroll(Stack(grid,endRow));
+        var untimedScroll=Scroll(floating);untimedScroll.MaxHeight=106;
+        Action align=()=>{
+            double gutter=Math.Max(0,scroll.ActualWidth-scroll.ViewportWidth);
+            double own=Math.Max(0,untimedScroll.ActualWidth-untimedScroll.ViewportWidth);
+            heads.Margin=new Thickness(0,0,gutter,0);
+            floating.Margin=new Thickness(0,0,Math.Max(0,gutter-own),0);
+        };
+        untimedScroll.ScrollChanged+=delegate{align();};
         // Repaints keep the user's position. On entry, wait for the real viewport below the all-day row.
         bool center=weekScroll==null||lastMonday!=monday||weekScroll.ViewportHeight<=0;
         if(!center)scroll.ScrollToVerticalOffset(weekScroll.VerticalOffset);
@@ -184,27 +217,51 @@ partial class App {
                 center=false;
                 scroll.ScrollToVerticalOffset(CenteredWeekOffset(timeY,scroll.ViewportHeight,scroll.ScrollableHeight));
             }
-            double v=Math.Max(0,scroll.ActualWidth-scroll.ViewportWidth);
-            heads.Margin=floating.Margin=new Thickness(0,0,v,0);
+            align();
         };
-        Add(layout,heads);Add(layout,new ScrollViewer{Content=floating,MaxHeight=106,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},0,1);
-        Add(layout,scroll,0,2);return Box(layout,"Transparent",8,2,Line);
+        Add(layout,Box(heads,Soft,6));
+        if(days){
+            var top=Box(untimedScroll);top.Padding=M(0,3);top.BorderBrush=B(Line);top.BorderThickness=new Thickness(0,0,0,1);
+            Add(layout,top,0,1);
+        }
+        Add(layout,scroll,0,2);Add(panel,Box(layout,"Transparent",8,2,Line),0,1);return panel;
     }
     DateTime lastMonday;
     ScrollViewer weekScroll;
+    Grid WeekLanes(List<WeekSlot> group,int count,WeekGestures gestures,int col){
+        var lanes=G(Enumerable.Repeat(-1.0,count).ToArray());
+        foreach(var slot in group){
+            var card=Event(slot.Task,slot.Height>=39,slot,count>1);
+            card.Height=slot.Height;card.Margin=Top(slot.Y);card.VerticalAlignment=VerticalAlignment.Top;
+            Add(lanes,card,slot.Lane);
+            gestures.AddCard(lanes,slot,card,col);
+        }
+        return lanes;
+    }
     Button CrowdedWeekGroup(List<WeekSlot> group){
         double y=group[0].Y,height=group.Max(s=>s.Y+s.Height)-y;
         var tasks=group.Select(s=>s.Task).OrderByDescending(e=>e.Status==1).ToArray();
-        var title=T((tasks[0].Status==1?"▶ ":"")+tasks.Length+" 项 · 展开",height<23?10:13,Blue,true);
-        var preview=Stack(title);
-        int rows=Math.Min(3,(int)((height-26)/16));
-        foreach(var e in tasks.Take(rows))Add(preview,T(e.Title,11,Sub));
-        var btn=Btn(preview,null,"点击展开重叠任务，再选择要编辑的一项。",Pale,4,0);
-        btn.Height=height;btn.Margin=new Thickness(2,y,2,0);btn.VerticalAlignment=VerticalAlignment.Top;
+        bool compact=height<23;
+        var title=T((tasks[0].Status==1?"▶ ":"")+tasks.Length+" 项 · 展开",compact?10:12,Blue,true);
+        var preview=Stack(Pair(title,Icon("\uE70D",compact?8:10,Blue)));
+        int rows=Math.Min(3,(int)Math.Floor((height-32)/17));
+        foreach(var e in tasks.Take(rows)){
+            var row=G(11,-1);row.Height=17;
+            var dot=Dot(data.Cat(e.Cat).Color,6);dot.HorizontalAlignment=HorizontalAlignment.Left;
+            var name=T(FocusTitle(e),11,e.Status==2?Sub:Ink);
+            if(e.Status==2)name.TextDecorations=TextDecorations.Strikethrough;
+            Add(row,dot);Add(row,name,1);Add(preview,row);
+        }
+        if(rows>0){preview.VerticalAlignment=VerticalAlignment.Top;preview.Margin=Top(5);}
+        var face=Box(preview,Soft,6,0,compact?null:Line);face.Padding=new Thickness(5,0,2,0);
+        var btn=Btn(face,null,"点击展开重叠任务，再选择要编辑的一项。","Transparent",2,compact?0:1);
+        btn.Height=height;btn.Margin=Top(y);btn.VerticalAlignment=VerticalAlignment.Top;
+        btn.VerticalContentAlignment=VerticalAlignment.Stretch;
         btn.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         btn.AllowDrop=true;
+        System.Windows.Automation.AutomationProperties.SetName(btn,tasks.Length+" 项重叠任务，点击展开");
         btn.Click+=delegate{
-            Dropdown(btn,tasks.Select(e=>Choice((e.Status==1?"▶ ":"")+WeekTime(e)+"   "+e.Title,
+            Dropdown(btn,tasks.Select(e=>Choice((e.Status==1?"▶ ":"")+WeekTime(e)+"   "+FocusTitle(e),
                 ()=>Edit(e,Book.Date(e.Day),e.Cat),dot:data.Cat(e.Cat).Color,
                 hint:e.Title+"\n"+TimeTip(e)+" · "+States[e.Status])).ToArray());
         };
@@ -214,11 +271,24 @@ partial class App {
         var c=data.Cat(e.Cat);
         bool compact=slot!=null&&slot.Height<23;
         string prefix=slot!=null&&slot.Continuation?"续 · ":"";
-        var title=T(prefix+(e.Status==2?"✓ ":e.Running!=0?"▶ ":"")+e.Title,compact?10:13,e.Status==2?Sub:Ink,true);
+        bool doneOnClock=narrow&&tall&&e.Status==2;
+        string text=prefix+(e.Status==2&&!doneOnClock?"✓ ":e.Running!=0?"▶ ":"")+FocusTitle(e);
+        bool small=narrow||slot==null&&text.Length>6;
+        var title=T(text,compact?10:small?11:12,e.Status==2?Sub:Ink,!small);
+        if(slot!=null&&tall){
+            int lines=Math.Max(1,Math.Min(3,(int)((slot.Height-22)/16)));
+            title.TextWrapping=TextWrapping.Wrap;title.LineHeight=16;title.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
+            title.MaxHeight=lines*16;
+        }
         string time=narrow?HM(slot.Continuation?0:WeekStart(e)):WeekTime(e);
-        var strip=Box(Stack(title,tall?T(time,11,Sub):null),Tint(c.Color,"28"),5,0);
-        strip.Padding=M(compact?2:4,compact?0:tall?4:2);
-        strip.BorderBrush=B(c.Color);strip.BorderThickness=new Thickness(compact?3:4,0,0,0);
+        if(doneOnClock)time="✓ "+time;
+        var clock=tall?new Viewbox{Child=T(time,11,Sub),StretchDirection=StretchDirection.DownOnly,
+            HorizontalAlignment=HorizontalAlignment.Left}:null;
+        // Blend against paper so hour grid lines never cut through the labels.
+        var fill=Box(Stack(title,clock),Tint(c.Color,e.Status==2?"1C":"2C"),5);
+        fill.Padding=M(small||compact?2:3,compact?0:3);
+        var strip=Box(fill,Paper,5);
+        strip.BorderBrush=B(c.Color);strip.BorderThickness=new Thickness(3,0,0,0);
         string tip=e.Title+"\n"+TimeTip(e)+" · "+States[e.Status];
         if(slot!=null&&(slot.Continuation||slot.Actual))tip+="\n计划日期  "+e.Day;
         var b=Btn(strip,()=>Edit(e,Book.Date(e.Day),e.Cat),tip,"Transparent",2,compact?0:1);

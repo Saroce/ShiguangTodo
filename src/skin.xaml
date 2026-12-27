@@ -21,7 +21,17 @@
    </Track>
   </Grid>
  </ControlTemplate>
+ <Style x:Key="KeyFocus" TargetType="Control">
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="Control">
+     <Border IsHitTestVisible="False" BorderBrush="{DynamicResource FormBlue}" BorderThickness="2" CornerRadius="9" Margin="-2"/>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
  <Style TargetType="Button">
+  <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}"/>
   <Setter Property="Cursor" Value="Hand"/>
   <Setter Property="BorderThickness" Value="0"/>
   <Setter Property="Background" Value="Transparent"/>
@@ -29,12 +39,12 @@
   <Setter Property="Template">
    <Setter.Value>
     <ControlTemplate TargetType="Button">
-     <Border Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="7" Padding="{TemplateBinding Padding}">
-      <Grid>
+     <Grid>
+      <Border Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="8" Padding="{TemplateBinding Padding}">
        <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
-       <Border x:Name="hover" Margin="-3" CornerRadius="7" IsHitTestVisible="False" />
-      </Grid>
-     </Border>
+      </Border>
+      <Border x:Name="hover" CornerRadius="8" IsHitTestVisible="False"/>
+     </Grid>
      <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hover" Property="Background" Value="#18488EDD"/></Trigger>
       <Trigger Property="IsPressed" Value="True"><Setter TargetName="hover" Property="Background" Value="#33488EDD"/></Trigger>
@@ -105,6 +115,7 @@
   </Setter>
  </Style>
  <Style x:Key="TaskCheck" TargetType="CheckBox">
+  <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}"/>
   <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
   <Setter Property="Cursor" Value="Hand"/>
   <Setter Property="Template"><Setter.Value>
@@ -164,7 +175,7 @@
     <ControlTemplate TargetType="TextBox">
      <Border x:Name="field" CornerRadius="9" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
       <Grid>
-       <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="{DynamicResource FormMuted}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" Visibility="Collapsed" IsHitTestVisible="False"/>
+       <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource FormMuted}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" Visibility="Collapsed" IsHitTestVisible="False"/>
        <ScrollViewer x:Name="PART_ContentHost" Margin="0" Focusable="False"/>
       </Grid>
      </Border>
@@ -178,6 +189,12 @@
    </Setter.Value>
   </Setter>
  </Style>
+ <DataTemplate x:Key="MarkedOption">
+  <StackPanel Orientation="Horizontal">
+   <Ellipse Width="9" Height="9" Fill="{Binding Color}" VerticalAlignment="Center"/>
+   <TextBlock Margin="8,0,0,0" Text="{Binding Label}" Foreground="{DynamicResource FormInk}" VerticalAlignment="Center"/>
+  </StackPanel>
+ </DataTemplate>
  <Style x:Key="TaskCombo" TargetType="ComboBox">
   <Setter Property="Foreground" Value="{DynamicResource FormInk}"/>
   <Setter Property="ItemContainerStyle">
@@ -192,6 +209,7 @@
         <ControlTemplate.Triggers>
          <Trigger Property="IsSelected" Value="True"><Setter TargetName="option" Property="Background" Value="#244487C8"/></Trigger>
          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="option" Property="Background" Value="#364487C8"/></Trigger>
+         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="option" Property="Opacity" Value=".48"/></Trigger>
         </ControlTemplate.Triggers>
        </ControlTemplate>
       </Setter.Value>
@@ -221,6 +239,7 @@
      <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="#87B5DE"/></Trigger>
       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="field" Property="BorderBrush" Value="{DynamicResource FormBlue}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="field" Property="Opacity" Value=".5"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate>
    </Setter.Value>

@@ -60,6 +60,7 @@ partial class App {
             Notice("暂时无法撤销","请先完成当前任务，或检查原分类是否存在。");return;
         }
         undo.RemoveAt(undo.Count-1);
+        inboxScheduled=null;
         data.Items.RemoveAll(x=>frame.Ids.Contains(x.Id));
         data.Trash.RemoveAll(x=>frame.Ids.Contains(x.Id));
         RestoreOrder(data.Items,frame.Before,frame);RestoreOrder(data.Trash,frame.Recycled,frame);
@@ -72,7 +73,9 @@ partial class App {
             e.Handled=true;UndoChange();
         }
         if(e.Key==Key.N){
+            if(sender==main&&page==HabitPage){e.Handled=true;EditHabit();return;}
             var key=widgets.FirstOrDefault(x=>x.Value==sender).Key;
+            if(sender==main&&page==InboxPage){e.Handled=true;Edit(null,DateTime.Today,filter,inbox:true);return;}
             e.Handled=true;Edit(null,selected,sender==main?filter:key=="todo"?deskFilter:key=="calendar"?null:key);
         }
     }
@@ -80,10 +83,10 @@ partial class App {
         if(e.Status==state||!data.Items.Contains(e))return;
         BeginChange(e);data.SetStatus(e,state,DateTime.Now);Changed();
     }
-    void LaunchTimer(Entry e){
+    void LaunchTimer(Entry e,bool? pomodoro=null){
         var now=DateTime.Now;
         if(data.CompleteDue(now)){ClearUndo();Changed();}
-        if(e.Status>=2||e.Running!=0||!data.CanActivate(e))return;
+        if(!data.Items.Contains(e)||e.Status>=2||e.Running!=0||!data.CanActivate(e))return;
         if(e.Estimate>0&&e.Logged>=e.Estimate*60L){
             var w=Form("预计时间已用完",466);
             int choice=0;
@@ -94,19 +97,23 @@ partial class App {
             if(choice!=2)return;
             e.Estimate=0;e.Record("改为手动完成");
         }
-        if(data.StartTimer(e,DateTime.Now)){ClearUndo();Changed();}
+        if(data.StartTimer(e,DateTime.Now,pomodoro)){ClearUndo();Changed();}
     }
     void Reschedule(Entry e,DateTime date,int minute=-1){
-        string old=e.Day;var start=e.Start;
+        string old=ScheduleLabel(e);var start=e.Start;
+        bool wasInbox=e.Inbox;
+        e.Inbox=false;
         e.Day=Book.Key(date);
+        if(wasInbox&&e.Original==null)e.Original=e.Day;
         if(minute>=0)e.Start=minute;
         if(old==e.Day&&e.Start==start)return;
         if(old!=e.Day)e.Order=0;
-        e.Notified=false;e.Customized=true;
+        e.ResetReminder();e.Customized=true;
         e.Record("改期   "+old+(start<0?"":" "+HM(start))+" → "+e.Day+(e.Start<0?"":" "+HM(e.Start)));
     }
     void ShiftTasks(Entry[] entries,DateTime date){
         BeginChange(entries);
+        if(page==InboxPage)inboxScheduled=date;
         foreach(var e in entries)Reschedule(e,date);
         Changed();
     }
@@ -126,6 +133,7 @@ partial class App {
             if(e.Running!=0)data.SetStatus(e,2,now);
             if(e.Status==1)data.SetStatus(e,0,now);
             e.DeletedAt=now.ToString("s");e.DeleteGroup=group;
+            e.FocusDay=null;e.SnoozeUtc=0;
             e.Record("移入回收站",now);
             data.Trash.Add(e);
         }
@@ -142,8 +150,12 @@ partial class App {
     }
     void PurgeExpired(DateTime now){
         var cutoff=now.AddDays(-30).ToString("s");
-        if(data.Trash.RemoveAll(e=>!String.IsNullOrEmpty(e.DeletedAt)&&String.CompareOrdinal(e.DeletedAt,cutoff)<0)>0)
-            ClearUndo();
+        var expired=data.Trash.Where(e=>!String.IsNullOrEmpty(e.DeletedAt)&&String.CompareOrdinal(e.DeletedAt,cutoff)<0).ToArray();
+        if(expired.Length>0){
+            ClearUndo();DetachOrphans(expired);
+            var removed=new HashSet<Entry>(expired);
+            data.Trash.RemoveAll(removed.Contains);
+        }
     }
     static string RemovalSummary(Entry[] items,DateTime now){
         return "共 "+items.Length+" 项，其中已完成 "+items.Count(x=>x.Status==2)+" 项、进行中 "+
@@ -162,22 +174,20 @@ partial class App {
             if(original.Cat!=edited.Cat)t.Cat=edited.Cat;
             if(original.Estimate!=edited.Estimate)t.Estimate=edited.Estimate;
             if(original.Priority!=edited.Priority)t.Priority=edited.Priority;
-            if(original.Start!=edited.Start||original.Remind!=edited.Remind||offset!=0)t.Notified=false;
+            if(!original.Tags.SequenceEqual(edited.Tags))t.Tags=new List<string>(edited.Tags);
+            if(original.Start!=edited.Start||original.Remind!=edited.Remind||offset!=0)t.ResetReminder();
             if(original.Start!=edited.Start)t.Start=edited.Start;
             if(original.Remind!=edited.Remind)t.Remind=edited.Remind;
             if(offset!=0){t.Day=Book.Key(Book.Date(t.Day).AddDays(offset));t.Order=0;}
+            if(original.DueDay!=edited.DueDay)t.DueDay=edited.DueFor(Book.Date(t.Day));
             t.Record("系列更新   "+t.Title+" · "+t.Day+" · "+PlanTime(t));
         }
     }
     void QuickCreate(string text,DateTime day,string cat){
-        if(String.IsNullOrWhiteSpace(text))return;
-        BeginChange();
-        var task=new Entry{Title=text.Trim(),Day=Book.Key(day),Original=Book.Key(day),Cat=cat??data.Categories[0].Id};
-        task.Record("快速添加");
-        data.Items.Add(task);pending.Ids.Add(task.Id);Changed();
+        if(!String.IsNullOrWhiteSpace(text))SaveQuickInput(PlainQuickInput(text,day,cat));
     }
     void MoveBefore(Entry moving,Entry target){
-        if(moving==target||moving.Day!=target.Day||moving.Status!=0||target.Status!=0)return;
+        if(moving==target||moving.Inbox||target.Inbox||moving.Day!=target.Day||moving.Status!=0||target.Status!=0)return;
         var list=data.ForDay(Book.Date(target.Day)).Where(x=>x.Status==0).ToList();
         BeginChange(list.ToArray());
         int position=list.IndexOf(target);
@@ -187,6 +197,7 @@ partial class App {
     }
     void Locate(Entry e){
         if(!data.Items.Contains(e)||dialog!=null)return;
+        if(e.Inbox){focusTask=e.Id;OpenInbox();return;}
         filter=deskFilter=null;view=0;selected=Book.Date(e.Day);
         focusTask=e.Id;Open(1);
     }
@@ -196,14 +207,18 @@ partial class App {
         var clock=T("",12,Blue,true);
         label.Text="进行中 · "+e.Title;
         Action<DateTime> update=at=>{
-            clock.Text=e.Running==0?"未计时":e.Estimate<=0?"已用 "+Clock(e.Elapsed(at)):
-                "剩余 "+Clock(Math.Max(0,e.Estimate*60L-e.Logged-e.Elapsed(at)));
+            if(e.Pomodoro==null)clock.Text=TimerDisplay(e,at);
+            else{
+                var phase=e.PomodoroPhase(at);
+                clock.Text=phase.Label+" "+Clock(phase.Remaining);
+                clock.ToolTip=TimerDisplay(e,at);
+            }
         };
         update(DateTime.Now);
         if(e.Running!=0){
             clock.Loaded+=delegate{clockTick+=update;};clock.Unloaded+=delegate{clockTick-=update;};
         }
-        var link=Btn(Pair(label,clock),()=>Locate(e),e.Title+" · "+e.Day+"，点击定位","Transparent",5,4);
+        var link=Btn(Pair(label,clock),()=>Locate(e),e.Title+" · "+ScheduleLabel(e)+"，点击定位","Transparent",5,4);
         link.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         var actions=H(I("\uE81D",()=>Locate(e),"定位进行中的任务",Blue),
             I("\uE73E",()=>ChangeStatus(e,2),"完成当前任务",Blue));

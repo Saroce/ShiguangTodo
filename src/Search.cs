@@ -53,17 +53,26 @@ partial class App {
         }
     }
     IEnumerable<Entry> SearchResults(DateTime now){
-        string query=phrase.Trim();
-        return data.Items.Where(t=>(filter==null||filter==t.Cat)&&
-            (searchState==0||searchState==t.Status+1||(searchState==5&&t.IsOverdue(now)))&&
-            (query.Length==0||t.Title.IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0||
-             t.Note.IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0))
-            .OrderByDescending(t=>t.Day,StringComparer.Ordinal).ThenBy(t=>t.Start);
+        int hidden;
+        return SearchResults(now,out hidden);
+    }
+    IEnumerable<Entry> SearchResults(DateTime now,out int hidden){
+        var conditions=CurrentSearch();
+        var matches=data.Items.Where(conditions.Match(now));
+        hidden=0;
+        if(filter!=null){
+            var candidates=matches.ToList();
+            hidden=candidates.RemoveAll(t=>t.Cat!=filter);
+            matches=candidates;
+        }
+        return matches.OrderByDescending(t=>t.Inbox).ThenByDescending(t=>t.Day,StringComparer.Ordinal).ThenBy(t=>t.Start);
     }
     FrameworkElement SearchPanel(StackPanel dateBar){
-        var input=Input(phrase,300);input.Width=175;input.Tag="搜索任务或备注";input.ToolTip="按标题和备注查询所有日期";
-        var state=Combo(new[]{"全部状态","未开始","进行中","已完成","已取消","已逾期"},searchState);
-        state.Width=115;MarkOptions(state,new[]{Sub,"#9BB0C7","#448FE6","#32B68B","#B5BAC3",Danger});
+        var input=Input(phrase,300);input.Width=175;input.Tag="搜索任务或备注";
+        input.ToolTip="搜索所有日期和收件箱中的任务标题与备注";
+        var state=Combo(SmartList.States,searchState);
+        state.ToolTip="计划已过期指计划日期早于今天、未完成且没有正在计时的任务。可在「筛选条件」中按截止日期筛选。";
+        state.Width=136;MarkOptions(state,new[]{Sub,"#9BB0C7","#448FE6","#32B68B","#B5BAC3",Danger});
         var section=Rows(0,0,-1);
         var top=Stack();var paging=Stack();
         Add(section,top);Add(section,paging,0,1);
@@ -75,33 +84,46 @@ partial class App {
         Action update=null;
         update=()=>{
             delay.Stop();if(searchGeneration!=generation||page!=1||view!=3)return;
-            var now=DateTime.Now;
-            var found=SearchResults(now).ToList();
+            int hidden;
+            var found=SearchResults(DateTime.Now,out hidden).ToList();
             int max=Math.Max(0,(found.Count-1)/100);
             searchPage=Math.Min(max,searchPage);
             var items=found.Skip(searchPage*100).Take(100).ToList();
             var active=data.ActiveTask();
             top.Children.Clear();paging.Children.Clear();
             if(active!=null&&!items.Contains(active))Add(top,ActiveStrip(active,false));
-            var count=T("全部日期  ·  共 "+found.Count+" 项",13,Sub);
-            if(max==0)Add(paging,count);
-            else{
+            if(filter!=null)Add(top,FilterNotice(filter,"搜索结果",found.Count+hidden,hidden));
+            Add(top,SmartToolbar(found.Count));
+            if(max>0){
                 var previous=Small("上一页",()=>{searchPage--;searchOffset=0;update();});
                 var next=Small("下一页",()=>{searchPage++;searchOffset=0;update();});
                 previous.IsEnabled=searchPage>0;next.IsEnabled=searchPage<max;
-                Add(paging,Pair(count,H(previous,T((searchPage+1)+" / "+(max+1),13,Sub),next)));
+                var nav=H(previous,T((searchPage+1)+" / "+(max+1),13,Sub),next);
+                nav.HorizontalAlignment=HorizontalAlignment.Right;Add(paging,nav);
             }
             var factories=new List<Func<FrameworkElement>>();
-            foreach(var day in items.GroupBy(e=>e.Day)){
-                var dt=Book.Date(day.Key);
+            foreach(var day in items.GroupBy(e=>e.Inbox?null:e.Day)){
+                var dt=day.Key==null?DateTime.MinValue:Book.Date(day.Key);
                 factories.Add(()=>{
+                    if(day.Key==null){
+                        var unscheduled=Box(T("收件箱  ·  未排期",14,Ink,true),Soft,8,9);
+                        unscheduled.Margin=Top(10);return unscheduled;
+                    }
                     var group=Pair(T(dt.ToString("yyyy年M月d日  dddd"),14,Ink,true),
                         Small("查看当天  ›",()=>{selected=dt;view=0;Refresh();}));
-                    var box=Box(group,Pale,8,5);box.Margin=Top(10);return box;
+                    var box=Box(group,Soft,8);box.Padding=new Thickness(9,5,5,5);box.Margin=Top(10);return box;
                 });
                 foreach(var entry in day)factories.Add(()=>Tasks(new List<Entry>{entry},true,DateTime.Now,true,active));
             }
-            if(found.Count==0)factories.Add(()=>Box(T("没有匹配的任务，试试其他关键词或筛选条件。",14,Sub),Soft,8,14));
+            if(found.Count==0){
+                string empty=hidden>0?"当前分类没有匹配的任务。点击「显示全部分类」查看其他结果。":
+                    data.Items.Count==0?"还没有任务。点击「新建任务」安排第一项计划。":
+                    "没有匹配的任务。试试其他关键词，或清空筛选条件。";
+                factories.Add(()=>{
+                    var hint=WrapText(empty,14,Sub);hint.HorizontalAlignment=HorizontalAlignment.Center;
+                    hint.Margin=Top(34);return hint;
+                });
+            }
             double offset=searchOffset;
             result.ItemsSource=factories;
             var scroller=result.Scroller();
@@ -115,9 +137,10 @@ partial class App {
             phrase=input.Text;searchPage=0;searchOffset=0;delay.Stop();delay.Start();
         };
         state.SelectionChanged+=delegate{searchState=state.SelectedIndex;searchPage=0;searchOffset=0;update();};
-        Add(dateBar,H(Icon("\uE721",16,Sub),Space(8),input,Space(10),state,Small("清空",()=>{
-            input.Clear();state.SelectedIndex=0;update();
-        })));
+        var clear=Small("清空",()=>{ResetSearchFilters();Refresh();});
+        clear.ToolTip="清空关键词、状态、分类、标签、计划日期和截止条件";
+        System.Windows.Automation.AutomationProperties.SetName(clear,"清空全部筛选条件");
+        Add(dateBar,H(Icon("\uE721",16,Sub),Space(8),input,Space(10),state,clear));
         update();return section;
     }
 }

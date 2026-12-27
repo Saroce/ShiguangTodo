@@ -61,36 +61,24 @@ partial class App {
         }finally{showingSaveError=false;if(saveError!=null&&!exiting)Refresh();}
     }
     void AfterRestore(Book restored){
+        PauseMobileSync();
         saveTimer.Stop();ClearUndo();saveError=backupError=null;
         if(toast!=null)toast.Close();
         var old=widgets.Values.ToArray();
-        widgets.Clear();scrollers.Clear();quickDrafts.Clear();
+        widgets.Clear();scrollers.Clear();quickDrafts.Clear();quickLiteral.Clear();
         foreach(var w in old){w.Content=null;w.Close();}
         data=restored;filter=deskFilter=null;weekScroll=null;selected=lastDay=DateTime.Today;
-        searchPage=searchState=0;phrase="";reminderIds=new string[0];focusTask=null;
+        ResetSearchFilters();inboxBlock=0;inboxScroll=null;inboxDraft="";inboxScheduled=null;
+        habitWeek=null;habitScroll=null;observedRun=null;
+        nextReminderCheck=DateTime.MinValue;focusTask=null;
+        SyncHotkey();
         PurgeExpired(DateTime.Now);data.CompleteDue(DateTime.Now);ApplyTheme();PreparePair();
         foreach(var key in pairKeys)AddWidget(key);
         foreach(var key in data.Pins.ToArray())if(data.Cat(key)!=null)AddWidget(key);
         Save();Refresh();
     }
-    string[] reminderIds=new string[0];
-    void OpenReminders(){
-        if(dialog!=null){dialog.Activate();return;}
-        var items=data.Items.Where(x=>reminderIds.Contains(x.Id)).ToList();
-        if(items.Count==0){Open(0);return;}
-        if(items.Count==1){Locate(items[0]);return;}
-        var w=Form("计划提醒",466);var rows=Stack();
-        Entry chosen=null;
-        foreach(var e in items){
-            var button=Btn(Stack(T(e.Title,15,Ink,true),T(e.Day+" · "+PlanTime(e),13,Sub)),()=>{chosen=e;w.Close();},e.Title,Pale,10,7);
-            button.HorizontalContentAlignment=HorizontalAlignment.Left;
-            Add(rows,button);Add(rows,Space(5));
-        }
-        Present(w,rows,RightActions(Small("关闭",w.Close)),"\uE91C",Blue,Pale);
-        if(chosen!=null)Locate(chosen);
-    }
     Window toast;
-    void FinishNotice(Entry e){
+    void FinishNotice(Entry e,string phase=null){
         if(testing||exiting)return;
         if(data.SoundFinish)System.Media.SystemSounds.Asterisk.Play();
         if(!data.NotifyFinish)return;
@@ -100,7 +88,7 @@ partial class App {
             WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=System.Windows.Media.Brushes.Transparent,
             Left=area.Right-344,Top=area.Bottom-112,ResizeMode=ResizeMode.NoResize};
         StyleWindow(w);toast=w;
-        var title=Stack(T("计时完成   ·   "+SpanText(e.Logged),13,Blue,true),Space(5),T(e.Title,16,Ink,true));
+        var title=Stack(T(phase??("计时完成   ·   "+SpanText(e.Logged)),13,Blue,true),Space(5),T(e.Title,16,Ink,true));
         var item=Btn(title,()=>{w.Close();Locate(e);},e.Title);
         item.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         w.Content=Box(Pair(item,I("\uE711",w.Close,"关闭")),Paper,14,11,Line);

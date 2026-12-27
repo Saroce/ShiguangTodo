@@ -38,6 +38,14 @@ partial class App {
                 "year grid duration levels");
             filter=null;selected=today;period=1;
             for(int i=4;i<=56;i++)if(i%4!=0)sample(-i,10+(i*13)%140,data.Categories[i%3].Id);
+            insightPage=0;
+            var month=StatsBody(today.AddDays(-30),today,today);
+            Shot(month,"insights-month",670,600);
+            var ticks=ChildrenOf<Canvas>(month).Single().Children.OfType<TextBlock>()
+                .Where(t=>t.Visibility==System.Windows.Visibility.Visible).ToArray();
+            Assert(ticks.Length>=5&&ticks.All(t=>t.ActualWidth>=t.DesiredSize.Width&&t.ActualWidth>12)&&
+                ticks.Zip(ticks.Skip(1),(a,b)=>Canvas.GetLeft(a)+a.ActualWidth<Canvas.GetLeft(b)).All(clear=>clear),
+                "compact monthly chart shows complete, separate date labels");
             for(int i=1;i<=3;i++){
                 insightPage=i;data.Dark=i==2;ApplyTheme();
                 var body=StatsBody(Book.Monday(today),Book.Monday(today).AddDays(6),today);

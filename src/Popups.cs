@@ -106,6 +106,8 @@ partial class App {
         return new[]{
             Choice("打开计划中心",()=>Open(1),"\uE8D1"),
             Choice("新建今日任务",()=>Edit(null,DateTime.Today,null),"\uE710"),
+            Choice("计划提醒",OpenReminders,"\uE91C"),
+            Choice("迷你专注",ShowMiniFocus,"\uE8A7"),
             Choice("显示月历和便签",Reveal,"\uE787",group:true),
             Choice("设置",()=>Open(3),"\uE713"),
             Choice("退出拾光",Quit,"\uE7E8",group:true,warning:true)

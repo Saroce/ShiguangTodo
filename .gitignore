@@ -6,6 +6,12 @@
 *.dll
 *.pdb
 *.zip
+*.apk
+*.p12
+*.jks
+*.dpapi
+*.key
+*.pem
 bin/
 obj/
 
